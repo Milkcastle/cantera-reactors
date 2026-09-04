@@ -100,11 +100,29 @@ def measure_tau_r(T: float, P: float, phi: float, constant: str = "V",
     return r.tau_r, r.tau_r_r2, "ok"
 
 
+def _merge(base: dict[int, float] | None, extra: dict[int, float]
+           ) -> dict[int, float]:
+    """기저 multiplier 위에 섭동을 **곱해서** 얹는다.
+
+    기저가 Zeldovich ×1e-3 이고 섭동이 반응 j ×1.1 이면, j가 Zeldovich에
+    속할 때 최종 배율은 1e-3 × 1.1 이어야 한다. 덮어쓰면 기저가 사라진다.
+    """
+    out = dict(base or {})
+    for j, lam in extra.items():
+        out[j] = out.get(j, 1.0) * lam
+    return out
+
+
 def logsens(T: float, P: float, phi: float, j: int, delta: float,
-            constant: str = "V") -> tuple[float, str]:
-    """중심차분 S_j = [ln τ_r((1+δ)k) − ln τ_r((1−δ)k)] / [ln(1+δ) − ln(1−δ)]."""
-    hi, _, s1 = measure_tau_r(T, P, phi, constant, {j: 1.0 + delta})
-    lo, _, s2 = measure_tau_r(T, P, phi, constant, {j: 1.0 - delta})
+            constant: str = "V", base: dict[int, float] | None = None
+            ) -> tuple[float, str]:
+    """중심차분 S_j = [ln τ_r((1+δ)k) − ln τ_r((1−δ)k)] / [ln(1+δ) − ln(1−δ)].
+
+    `base`가 주어지면 그 상태를 기저로 삼아 그 위에서 감도를 잰다
+    (v6 §3의 결정 실험: Zeldovich 억제 기저에서 재스캔).
+    """
+    hi, _, s1 = measure_tau_r(T, P, phi, constant, _merge(base, {j: 1.0 + delta}))
+    lo, _, s2 = measure_tau_r(T, P, phi, constant, _merge(base, {j: 1.0 - delta}))
     if not (np.isfinite(hi) and np.isfinite(lo)):
         return float("nan"), f"{s1}|{s2}"
     S = (np.log(hi) - np.log(lo)) / (np.log(1 + delta) - np.log(1 - delta))
@@ -113,11 +131,16 @@ def logsens(T: float, P: float, phi: float, j: int, delta: float,
 
 
 def global_scaling_check(T: float, P: float, phi: float, delta: float,
-                         n_reactions: int, constant: str = "V"
+                         n_reactions: int, constant: str = "V",
+                         base: dict[int, float] | None = None
                          ) -> tuple[float, str]:
-    """전 반응 동시 스케일. 이론상 d ln τ_r / d ln λ = Σ_j S_j = −1."""
-    up = {j: 1.0 + delta for j in range(n_reactions)}
-    dn = {j: 1.0 - delta for j in range(n_reactions)}
+    """전 반응 동시 스케일. 이론상 d ln τ_r / d ln λ = Σ_j S_j = −1.
+
+    기저가 있어도 성립한다 — 기저 위에서 **모든** 속도를 λ배 하면 여전히
+    모든 속도가 λ배이므로 τ_r → τ_r/λ 이다.
+    """
+    up = _merge(base, {j: 1.0 + delta for j in range(n_reactions)})
+    dn = _merge(base, {j: 1.0 - delta for j in range(n_reactions)})
     hi, _, s1 = measure_tau_r(T, P, phi, constant, up)
     lo, _, s2 = measure_tau_r(T, P, phi, constant, dn)
     if not (np.isfinite(hi) and np.isfinite(lo)):
