@@ -1,0 +1,6 @@
+﻿# timestamp=2026-09-04T10:06:06; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=148878e-dirty; purpose=궤적 전체의 tolerance 민감도 — A9-1(<1e-6)의 실제 구속조건; condition=T=1600.0 K, P=1.0 atm, phi=1.0, constant=V; traj_ref_rtol=1e-13; traj_ref_atol=1e-22; A9_1_threshold=1e-06; required_margin=10.0; selected_rtol=1e-10; selected_atol=1e-18
+study,rtol,atol,n_out,max_relerr_T,max_relerr_Y,worst_species,A9_1_margin
+trajectory_vs_tolerance,1e-08,1e-15,60,2.716730e-08,1.120627e-06,NO,0.892
+trajectory_vs_tolerance,1e-09,1e-15,60,7.770307e-09,3.204390e-07,NO,3.121
+trajectory_vs_tolerance,1e-10,1e-18,60,5.037634e-10,2.074880e-08,NO,48.196
+trajectory_vs_tolerance,1e-12,1e-20,60,9.749191e-12,4.032010e-10,NO,2480.153
