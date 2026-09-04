@@ -199,15 +199,63 @@ def test_A7_ignition_delay_scale():
     assert 3e-5 < r.tau1 < 3e-3, f"τ1 = {r.tau1:.4e} s, expected 3e-5..3e-3 s"
 
 
-def test_A7_three_definitions_within_factor_2():
-    """세 정의(max dT/dt, OH 최대, ΔT=400 K)가 서로 factor 2 이내."""
-    r = ignition_delay(1600.0, ONE_ATM, 1.0, constant="V",
+# --------------------------------------------------------------------------
+# A7-def′ — τ1 ↔ τ3 일치 (v4 §1, §8.2)
+# --------------------------------------------------------------------------
+# v1의 A7-def(세 정의 factor 2)는 **게이트에서 철회**됐다. τ2(OH 최대)는
+# τ1·τ3과 다른 물리량 — 라디칼 풀 완화 — 을 재기 때문이다. 서로 다른 것을 재는
+# 두 양이 얼마나 가까운지를 진행 게이트로 삼는 것은 처음부터 잘못이었다.
+#
+# 규율 ⑥(반증 가능성 게이트)에 따른 A7-def′의 자격 심사:
+#
+#   (i) 실패 모드 — 이름이 있는 구체적 시나리오:
+#       · τ1의 포물선 정밀화가 평탄하거나 이중 피크인 dT/dt에서 엉뚱한
+#         꼭짓점을 잡는다
+#       · τ3의 준위 교차 선형보간이 잘못된 구간을 집는다 (T가 비단조일 때)
+#       · 적분기 내부 스텝이 점화 전선을 과소해상해 두 추출이 서로 다른
+#         스텝으로 밀린다
+#       · 물리: 유도기와 열방출 시간이 분리되지 않으면(T0 -> 단열화염온도)
+#         400 K 상승 시점과 최대 기울기 시점이 실제로 벌어진다
+#   (ii) 대수적 독립성 — τ1은 에너지식 RHS(도함수 정보)의 최댓값 위치,
+#       τ3은 온도 궤적(상태 정보)의 준위 교차다. 한쪽이 다른 쪽의 정의나
+#       선형결합으로 유도되지 않는다.
+#   (iii) 구별력 — "τ 추출 구현이 옳다" vs "정밀화/보간/해상도 중 하나가
+#       깨졌다"를 구별한다. 나아가 "유도기 ≫ 연소기" vs "둘이 병합됨"도
+#       구별한다. 둘 다 이름 붙은 가설이다.
+#
+# 문턱 0.25는 **사전 등록된 잠정값**이다. 위반 시 문턱을 조정하지 않고
+# §0-⑤ 재조사를 먼저 한다 (v4 §1).
+A7DEF_PRIME_TOL = 0.25
+
+A7DEF_PRIME_CASES = [
+    (1000.0, 1.0, 1.0), (1000.0, 1.0, 0.5), (1600.0, 1.0, 1.0),
+    (1600.0, 40.0, 1.5), (2200.0, 1.0, 0.5), (2200.0, 1.0, 1.5),
+    (2200.0, 40.0, 1.5),
+]
+
+
+@pytest.mark.parametrize("T,P_atm,phi", A7DEF_PRIME_CASES)
+def test_A7def_prime_tau3_matches_tau1(T, P_atm, phi):
+    """게이트: |τ3/τ1 − 1| < 0.25 (status==ignited 이고 tau3_defined인 경우)."""
+    r = ignition_delay(T, P_atm * ONE_ATM, phi, constant="V",
                        rtol=ADOPTED_RTOL, atol=ADOPTED_ATOL,
                        max_steps=ADOPTED_MAX_STEPS)
-    assert r.status == STATUS_IGNITED, f"status = {r.status}"
-    print(f"\n[A7-def] τ1={r.tau1:.6e}  τ2={r.tau2:.6e}  τ3={r.tau3:.6e}  "
-          f"max/min = {r.tau_ratio:.4f} (기준 < 2)")
-    assert r.tau_ratio < 2.0, f"τ 세 정의의 max/min = {r.tau_ratio:.4f} >= 2"
+    assert r.status == STATUS_IGNITED, f"status = {r.status}: {r.message}"
+    if not r.tau3_defined:
+        pytest.skip(f"τ3 미정의 (ΔT_total = {r.dT_total:.1f} K < 400 K)")
+    dev = abs(r.tau3 / r.tau1 - 1.0)
+    print(f"\n[A7-def'] T={T:.0f} K P={P_atm:.0f} atm φ={phi}: "
+          f"τ1={r.tau1:.6e} τ3={r.tau3:.6e} |τ3/τ1−1|={dev:.5f} "
+          f"(기준 < {A7DEF_PRIME_TOL})")
+    print(f"[A7-diag] τ2/τ1={r.tau2/r.tau1:.4f}  overshoot={r.oh_overshoot:.4f}  "
+          f"tau_window_ratio={r.tau_window_ratio:.4f}  "
+          f"τ_r={r.tau_r:.4e} (R²={r.tau_r_r2:.5f})  "
+          f"τ_r/τ1={r.tau_r_over_tau1:.3f}")
+    assert dev < A7DEF_PRIME_TOL, (
+        f"|τ3/τ1 − 1| = {dev:.5f} >= {A7DEF_PRIME_TOL} "
+        f"(τ1={r.tau1:.6e}, τ3={r.tau3:.6e}). "
+        "문턱을 조정하지 말고 §0-⑤ 재조사를 먼저 하라."
+    )
 
 
 def test_ignition_status_guards_no_ignition():

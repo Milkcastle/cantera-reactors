@@ -1,0 +1,4 @@
+﻿# timestamp=2026-09-04T15:23:03; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=ba31812-dirty; purpose=v4 §8.4-3(2) UV vs HP 분리 실험; condition=T0=2200 K, phi=1.5, P=1 atm; rtol=1e-10; atol=1e-18
+constant,label,status,T_eq_K,T_final_K,above_3000K,thermo_extrap_flag,tau1_s,tau2_s,tau3_s,tau2_over_tau1,tau3_over_tau1_minus_1,oh_overshoot,tau_r_s,tau_r_over_tau1,tau_window_ratio,X_OH_peak,X_OH_eq
+V,정적 UV (기존),ignited,3106.1592,3107.5223,True,False,1.56728488e-05,4.32489211e-05,1.46135217e-05,2.759481,0.067590,1.051991,1.03797170e-04,6.622738,3.936181,2.76748880e-02,2.63071509e-02
+P,정압 HP (분리 실험),ignited,2978.1624,2979.3444,False,False,1.72025404e-05,9.50369904e-05,1.62049254e-05,5.524590,0.057992,1.046896,2.87267277e-04,16.699120,12.151396,2.36417482e-02,2.25827045e-02

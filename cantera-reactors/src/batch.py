@@ -223,6 +223,13 @@ class IgnitionResult:
     # 열역학 외삽 감시 (§0-⑤ / §4 방어 로직)
     T_eq_K: float = float("nan")
     thermo_extrap_flag: bool = False       # T_eq > 3500 K (주요 27종의 Tmax)
+    # v4 §8.3 추가 열
+    tau3_defined: bool = False             # ΔT_total >= 400 K 여야 τ3가 정의된다
+    dT_total: float = float("nan")         # T_final - T0 [K]
+    tau_r: float = float("nan")            # OH 완화 시간상수 [s] (깨끗한 척도)
+    tau_r_over_tau1: float = float("nan")
+    tau_r_r2: float = float("nan")         # 지수 감쇠 회귀의 R²
+    tau_r_status: str = ""                 # ok / no_overshoot / insufficient_decay
     # τ1 해상도 진단
     tau1_raw: float = float("nan")       # 격자점 그대로
     tau1_local_dt_over_tau: float = float("nan")  # 국소 스텝폭 / tau1
@@ -250,6 +257,16 @@ class IgnitionResult:
             "tau_def_flag": self.tau_def_flag,
             "T_eq_K": self.T_eq_K,
             "thermo_extrap_flag": self.thermo_extrap_flag,
+            "tau3_defined": self.tau3_defined,
+            "dT_total": self.dT_total,
+            "tau_r": self.tau_r,
+            "tau_r_over_tau1": self.tau_r_over_tau1,
+            "tau_r_r2": self.tau_r_r2,
+            "tau_r_status": self.tau_r_status,
+            "tau3_over_tau1_minus_1": (abs(self.tau3 / self.tau1 - 1.0)
+                                       if self.tau1 > 0 else float("nan")),
+            "tau2_over_tau1": (self.tau2 / self.tau1
+                               if self.tau1 > 0 else float("nan")),
             "n_retries": self.n_retries, "wall_time_s": self.wall_time_s,
             "T_final_K": self.T_final, "P_final_atm": self.P_final / ct.one_atm,
             "max_Ysum_err": self.max_Ysum_err, "min_Y": self.min_Y,
@@ -354,10 +371,45 @@ def _first_crossing(t: np.ndarray, T: np.ndarray, level: float) -> float:
     return float(t[j - 1] + f * (t[j] - t[j - 1]))
 
 
+RELAX_BAND = (0.2, 0.8)   # τ_r 회귀에 쓰는 정규화 진폭 구간
+RELAX_STOP = 0.15         # 진폭이 이만큼 줄면 적분을 멈춘다 (BAND 하한보다 아래)
+
+
+def _fit_relaxation(t: np.ndarray, oh: np.ndarray, x_eq: float
+                    ) -> tuple[float, float, str]:
+    """피크 이후 (X_OH - X_OH_eq)의 지수 감쇠 시간상수 τ_r 를 회귀로 구한다.
+
+    왜 99% 창 폭(W)이 아니라 이 양인가 — v3 §7.1-1 재조사에서 확인된 것:
+    W는 문턱 준위가 평형값보다 낮으면 아예 닫히지 않는다(frac > 1/overshoot
+    일 때만 정의). 즉 W는 **완화 속도와 오버슛 진폭을 혼합 측정**한다.
+    τ_r은 문턱과 무관하므로 "무엇이 완화를 지배하는가"를 판정할 수 있다.
+
+    반환: (tau_r, r2, status)
+    """
+    k = int(np.argmax(oh))
+    pk = float(oh[k])
+    amp = pk - x_eq
+    if amp <= 0:
+        return float("nan"), float("nan"), "no_overshoot"
+    tail_t, tail_y = t[k:], oh[k:]
+    norm = (tail_y - x_eq) / amp
+    m = (norm >= RELAX_BAND[0]) & (norm <= RELAX_BAND[1]) & (norm > 0)
+    if int(m.sum()) < 5:
+        return float("nan"), float("nan"), "insufficient_decay"
+    s, c = np.polyfit(tail_t[m], np.log(norm[m]), 1)
+    if s >= 0:
+        return float("nan"), float("nan"), "insufficient_decay"
+    ly = np.log(norm[m])
+    pred = s * tail_t[m] + c
+    ss_tot = float(np.sum((ly - ly.mean()) ** 2))
+    r2 = (1.0 - float(np.sum((ly - pred) ** 2)) / ss_tot) if ss_tot > 0 else float("nan")
+    return float(-1.0 / s), r2, "ok"
+
+
 def _run_once(T: float, P: float, phi: float, constant: str, t_max: float,
               rtol: float, atol: float, max_steps: int,
               fuel: str, oxidizer: str, mech: str,
-              stop_factor: float) -> tuple[dict, str]:
+              stop_factor: float, x_oh_eq: float) -> tuple[dict, str]:
     """t_max까지 한 번 적분하고 진단량을 모은다.
 
     `net.advance(고정 격자)`가 아니라 `net.step()`으로 **적분기 내부 스텝마다**
@@ -389,6 +441,7 @@ def _run_once(T: float, P: float, phi: float, constant: str, t_max: float,
     # 2200 K/φ=1.5의 창 폭(6.1e-5 s)은 5*t_marker(7.3e-5 s)에 육박한다.
     oh_max, oh_argmax = ohs[0], 0
     oh_window_closed = False
+    relax_decayed = False
     while True:
         if n_steps >= max_steps:
             err_msg = (f"max_steps={max_steps} 도달 (t={net.time:.6e} s / "
@@ -411,14 +464,20 @@ def _run_once(T: float, P: float, phi: float, constant: str, t_max: float,
             oh_max, oh_argmax = oh_now, len(ohs) - 1
         elif len(ohs) - 1 > oh_argmax and oh_now < 0.99 * oh_max:
             oh_window_closed = True
+        # τ_r 회귀는 정규화 진폭 [0.2, 0.8] 구간을 쓴다. 그 아래까지
+        # 내려가야 회귀 구간이 확보된다 (v4 §8.3).
+        if not relax_decayed and len(ohs) - 1 > oh_argmax:
+            amp0 = oh_max - x_oh_eq
+            if amp0 <= 0 or (oh_now - x_oh_eq) < RELAX_STOP * amp0:
+                relax_decayed = True
 
         if np.isnan(t_marker) and ph.T >= T + DT_IGN:
             t_marker = net.time
         # 조기 종료: 점화가 확인되고, 피크를 충분히 지나쳤으며,
-        # OH 99% 평탄역이 닫힌 뒤에 멈춘다.
+        # OH 99% 평탄역이 닫혔고, 완화 진폭이 회귀 구간 아래로 내려간 뒤 멈춘다.
         # (마지막 점이 argmax가 되는 것을 막기 위해 여유를 둔다 — 조건 (iii))
         if (not np.isnan(t_marker) and net.time >= stop_factor * t_marker
-                and oh_window_closed):
+                and oh_window_closed and relax_decayed):
             break
         if net.time >= t_max:
             break
@@ -429,6 +488,7 @@ def _run_once(T: float, P: float, phi: float, constant: str, t_max: float,
         "ysum_err": np.array(ysum_err), "ymin": np.array(ymin),
         "n_steps": n_steps, "t_reached": ts[-1],
         "oh_window_closed": oh_window_closed,
+        "relax_decayed": relax_decayed,
         "X_final": np.array(reactor.phase.X),
         "species_names": list(reactor.phase.species_names),
     }, err_msg)
@@ -464,10 +524,26 @@ def ignition_delay(
     res = IgnitionResult(status=STATUS_NO_IGNITION, T0=T, P0=P, phi=phi,
                          constant=constant, rtol=rtol, atol=atol,
                          max_steps=max_steps)
+
+    # 평형 기준해를 먼저 구한다. X_OH_eq 는 적분 종료 조건(완화 진폭)에도
+    # 쓰이므로 루프 밖에서 한 번만 계산한다.
+    eq = make_gas(T, P, phi, fuel=fuel, oxidizer=oxidizer, mech=mech)
+    with warnings.catch_warnings():
+        # Cantera는 T > 3000 K에서 UserWarning을 낸다. 그 3000 K는
+        # **CH3O 단 1종**의 NASA 다항식 상한이고, 연소 후 가스에서
+        # X_CH3O ~ 1e-15~1e-12 이라 평형 조성에 영향이 없다.
+        # 주요 27종(H2,H,O,O2,OH,H2O,CO,CO2,CH4,...)의 상한은 3500 K다.
+        # 따라서 경고를 삼키되, **3500 K 초과는 플래그로 남긴다.**
+        warnings.simplefilter("ignore", UserWarning)
+        eq.equilibrate("UV" if constant == "V" else "HP")
+    res.T_eq_K = float(eq.T)
+    res.thermo_extrap_flag = bool(eq.T > THERMO_TMAX_MAJOR)
+    res.X_OH_eq = float(eq.X[eq.species_index("OH")])
+
     t_try = t_max
     for attempt in range(max_retries + 1):
         d, err = _run_once(T, P, phi, constant, t_try, rtol, atol, max_steps,
-                           fuel, oxidizer, mech, stop_factor)
+                           fuel, oxidizer, mech, stop_factor, res.X_OH_eq)
         res.n_retries = attempt
         res.t_end_used = t_try
         res.n_steps = d["n_steps"]
@@ -513,23 +589,21 @@ def ignition_delay(
             # 실측 영향은 0.2~1.2% 수준이지만 규칙은 규칙이다.
             res.oh_window_99 = _level_window(t_arr, oh, 0.99 * pk)
             res.oh_window_closed = bool(d["oh_window_closed"])
-            eq = make_gas(T, P, phi, fuel=fuel, oxidizer=oxidizer, mech=mech)
-            with warnings.catch_warnings():
-                # Cantera는 T > 3000 K에서 UserWarning을 낸다. 그 3000 K는
-                # **CH3O 단 1종**의 NASA 다항식 상한이고, 연소 후 가스에서
-                # X_CH3O ~ 1e-15~1e-12 이라 평형 조성에 영향이 없다.
-                # 주요 27종(H2,H,O,O2,OH,H2O,CO,CO2,CH4,...)의 상한은 3500 K다.
-                # 따라서 경고를 삼키되, **3500 K 초과는 플래그로 남긴다.**
-                warnings.simplefilter("ignore", UserWarning)
-                eq.equilibrate("UV" if constant == "V" else "HP")
-            res.T_eq_K = float(eq.T)
-            res.thermo_extrap_flag = bool(eq.T > THERMO_TMAX_MAJOR)
-            res.X_OH_eq = float(eq.X[eq.species_index("OH")])
             if res.X_OH_eq > 0:
                 res.oh_overshoot = pk / res.X_OH_eq
             if res.tau1 > 0:
                 res.tau_window_ratio = res.oh_window_99 / res.tau1
                 res.tau_def_flag = bool(res.tau_window_ratio > 2.0)
+
+            # --- τ_r: 오염되지 않은 완화 시간척도 (v4 §8.3) ---------------
+            res.tau_r, res.tau_r_r2, res.tau_r_status = _fit_relaxation(
+                t_arr, oh, res.X_OH_eq)
+            if res.tau1 > 0 and np.isfinite(res.tau_r):
+                res.tau_r_over_tau1 = res.tau_r / res.tau1
+
+            # --- τ3 정의 가능 여부 (v4 §1: 게이트에서 제외하되 건수 보고) ---
+            res.dT_total = float(res.T_final - T)
+            res.tau3_defined = bool(res.cond_i and np.isfinite(res.tau3))
             taus = [x for x in (res.tau1, res.tau2, res.tau3)
                     if np.isfinite(x) and x > 0]
             res.tau_ratio = max(taus) / min(taus) if len(taus) == 3 else float("nan")
@@ -545,6 +619,7 @@ def ignition_delay(
             t_try *= 10.0
 
     res.status = STATUS_NO_IGNITION
+    res.dT_total = float(res.T_final - T)
     res.message = (
         f"t_max={t_try:.3e} s까지 미점화 (재시도 {max_retries}회). "
         f"조건 (i) ΔT>{DT_IGN:.0f}K: {res.cond_i} (실제 ΔT={res.dT_max:.2f} K), "

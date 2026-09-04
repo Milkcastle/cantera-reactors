@@ -1,0 +1,5 @@
+﻿# timestamp=2026-09-04T15:22:35; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=ba31812-dirty; purpose=§0-⑤ 재조사 — b_r 예측식의 열적 항 분리; model=b_r = theta_P + theta_T * dlnT/dlnP (+ 조성 잔차); naive_model=b_r = 1 + f_3body (온도 P-의존성을 무시); constant=V
+T0_K,phi,b_r_measured,r2_measured,b_r_jacobian_model,r2_jacobian,tau_jac_over_measured_mean,gamma_dlnT_dlnP,T_eval_1atm_K,T_eval_40atm_K,theta_P,theta_T,thermal_contribution,f_3body_plus_falloff,pred_naive_1_plus_f3b,pred_corrected,err_naive,err_corrected
+2200.0,0.5,0.974643,0.995333,0.945083,0.999965,0.000129,0.024900,2878.70,3153.99,1.001749,2.338568,0.058231,0.007389,1.007389,1.059980,0.032746,0.085337
+2200.0,1.5,1.240395,0.999626,1.002726,0.999908,0.000283,0.036072,3113.29,3554.43,1.001158,2.184270,0.078791,0.003803,1.003803,1.079950,0.236593,0.160445
+2000.0,1.5,1.326306,0.999225,0.990708,0.999906,0.000298,0.033224,3064.97,3462.35,1.001202,2.199647,0.073081,0.004041,1.004041,1.074283,0.322265,0.252023
