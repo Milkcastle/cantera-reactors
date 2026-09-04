@@ -1,0 +1,9 @@
+﻿# timestamp=2026-09-04T10:02:21; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=a912257-dirty; purpose=τ2 편차의 구현 원인 배제 (§0-⑤); condition=T=2200 K, P=1 atm, phi=0.5, constant=V
+check,param,tau1_s,tau2_s,tau_ratio,t_reached_s,n_steps
+stop_factor,5,1.63302911e-05,3.60407190e-05,2.221138,8.1176e-05,2177
+stop_factor,20,1.63302911e-05,3.60407190e-05,2.221138,3.2656e-04,2330
+stop_factor,100,1.63302911e-05,3.60407190e-05,2.221138,1.6384e-03,2487
+stop_factor,1000,1.63302911e-05,3.60407190e-05,2.221138,1.6495e-02,2636
+tolerance,"rtol=1e-08,atol=1e-15",1.63302706e-05,3.60410419e-05,2.221158,8.1643e-05,1071
+tolerance,"rtol=1e-10,atol=1e-18",1.63302911e-05,3.60407190e-05,2.221138,8.1176e-05,2177
+tolerance,"rtol=1e-12,atol=1e-20",1.63303058e-05,3.60397601e-05,2.221078,8.1557e-05,4297

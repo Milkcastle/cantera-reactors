@@ -1,0 +1,13 @@
+﻿# timestamp=2026-09-04T09:56:54; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=a912257-dirty; purpose=τ1 기준의 판별력 점검 + 궤적 기준 (v2 §8-4 보강); condition=T=1600.0 K, P=1.0 atm, phi=1.0, constant=V; traj_ref_rtol=1e-13; traj_ref_atol=1e-22; A9_1_threshold=1e-06; required_margin=10.0; selected_rtol=1e-10; selected_atol=1e-18
+study,rtol,atol,n_out,tau1_s,dev_pct_vs_ref,n_steps
+tau1_vs_tolerance,1e-06,1e-12,,4.422457175667e-04,0.00014676,773
+tau1_vs_tolerance,1e-07,1e-14,,4.422461415224e-04,0.00005090,1166
+tau1_vs_tolerance,1e-08,1e-15,,4.422463254937e-04,0.00000930,1607
+tau1_vs_tolerance,1e-09,1e-15,,4.422463597139e-04,0.00000156,1840
+tau1_vs_tolerance,1e-10,1e-18,,4.422463526775e-04,0.00000315,3105
+tau1_vs_tolerance,1e-12,1e-20,,4.422463666155e-04,0.00000000,6003
+tau1_finite_difference,1e-12,1e-20,200,4.326106254595e-04,2.17881748,
+tau1_finite_difference,1e-12,1e-20,400,4.342738514237e-04,1.80273164,
+tau1_finite_difference,1e-12,1e-20,1000,4.416384866564e-04,0.13745279,
+tau1_finite_difference,1e-12,1e-20,4000,4.421391870368e-04,0.02423526,
+tau1_finite_difference,1e-12,1e-20,20000,4.422726760227e-04,0.00594904,
