@@ -1,0 +1,15 @@
+# conda 환경 정의. 이 저장소의 Phase 0 결과는 conda가 아니라
+# venv + pip으로 재현했다 (실행 환경에 conda 미설치). 실제 사용 버전은
+# requirements-frozen.txt 와 REPORT.md의 Phase 0 환경 절 참조.
+name: cantera-reactors
+channels:
+  - cantera
+  - conda-forge
+dependencies:
+  - python=3.13
+  - cantera=3.2
+  - numpy
+  - scipy
+  - pandas
+  - matplotlib
+  - pytest

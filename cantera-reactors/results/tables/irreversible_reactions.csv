@@ -1,0 +1,18 @@
+﻿# timestamp=2026-09-04T09:49:34; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=NO-GIT; purpose=비가역 반응 목록 (A6 편차 근본원인); n_irreversible=16
+index,equation
+134,CH2 + O2 => CO + H + OH
+283,CH3 + O => CO + H + H2
+287,CH3 + OH => CH2O + H2
+289,CH2 + O2 => CO2 + 2 H
+291,2 CH2 => C2H2 + 2 H
+292,CH2(S) + H2O => CH2O + H2
+296,CH3CHO + O => CH3 + CO + OH
+297,CH3CHO + O2 => CH3 + CO + HO2
+299,CH3CHO + H => CH3 + CO + H2
+300,CH3CHO + OH => CH3 + CO + H2O
+301,CH3CHO + HO2 => CH3 + CO + H2O2
+302,CH3CHO + CH3 => CH4 + CO + CH3
+304,CH2CHO + O => CH2 + CO2 + H
+305,CH2CHO + O2 => CH2O + CO + OH
+306,CH2CHO + O2 => 2 HCO + OH
+323,C3H7 + HO2 => C2H5 + CH2O + OH

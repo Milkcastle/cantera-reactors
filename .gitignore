@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# 가상환경 (재현은 requirements-frozen.txt로 한다)
+.venv/
+env/
+
+# matplotlib/OS 잡파일
+.DS_Store
+Thumbs.db

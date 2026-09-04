@@ -1,0 +1,5 @@
+﻿# timestamp=2026-09-04T09:49:34; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=NO-GIT; fuel=CH4; oxidizer=O2:1, N2:3.76; phi=1.0; T0_K=298.15; P0_atm=1.0; h0_mass_J_per_kg=-256579.716; u0_mass_J_per_kg=-346288.158; v0_mass_m3_per_kg=0.88535348; dissociated_fraction=0.017891
+case,constraint,T_K,P_atm,dissociation,criterion,verdict
+HP_equilibrium,"constant H, P",2224.6174,1.0,yes (53-species equilibrium),2180-2270 K,PASS
+UV_equilibrium,"constant U, V",2585.8783,8.797923,yes (53-species equilibrium),2550-2650 K and 8-10 atm,PASS
+HP_no_dissociation,"constant H, P; frozen products",2325.5981,1.0,no (CO2 + 2 H2O + 7.52 N2 fixed),reference only (~2325 K),-
