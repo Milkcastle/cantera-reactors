@@ -1,0 +1,6 @@
+﻿# timestamp=2026-09-04T15:43:11; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=e76f4ae-dirty; purpose=v5 §7.3 crossover 온도 직접 계산 (diagnostic); branch=H + O2 <=> O + OH; n_termination_reactions=5; method=미연 화학양론 혼합물 + 미량 H 에서 q_f/([H][O2]) 로 유효 2차 상수 비교; criterion=2*k_branch = k_term (표준) 및 k_branch = k_term
+P_atm,T_cross_2kb_eq_kt_K,T_cross_kb_eq_kt_K,k_branch_at_cross,k_term_at_cross,branch_reaction,term_reactions,T_local_Ea_peak_K,gap_peak_minus_cross_K
+1.0,955.47,1022.70,3.36242547e+07,6.72485094e+07,H + O2 <=> O + OH,H + O2 + M <=> HO2 + M; H + O2 + O2 <=> HO2 + O2; H + O2 + H2O <=> HO2 + H2O; H + O2 + N2 <=> HO2 + N2; H + O2 + AR <=> HO2 + AR,1434.0,478.5
+10.0,1218.06,1324.63,1.97789794e+08,3.95579588e+08,H + O2 <=> O + OH,H + O2 + M <=> HO2 + M; H + O2 + O2 <=> HO2 + O2; H + O2 + H2O <=> HO2 + H2O; H + O2 + N2 <=> HO2 + N2; H + O2 + AR <=> HO2 + AR,1694.4,476.3
+20.0,1324.63,1449.39,3.29407715e+08,6.58815430e+08,H + O2 <=> O + OH,H + O2 + M <=> HO2 + M; H + O2 + O2 <=> HO2 + O2; H + O2 + H2O <=> HO2 + H2O; H + O2 + N2 <=> HO2 + N2; H + O2 + AR <=> HO2 + AR,1789.2,464.6
+40.0,1449.39,1596.99,5.41399699e+08,1.08279940e+09,H + O2 <=> O + OH,H + O2 + M <=> HO2 + M; H + O2 + O2 <=> HO2 + O2; H + O2 + H2O <=> HO2 + H2O; H + O2 + N2 <=> HO2 + N2; H + O2 + AR <=> HO2 + AR,1898.1,448.7

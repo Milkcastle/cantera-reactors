@@ -1,0 +1,5 @@
+﻿# timestamp=2026-09-04T15:54:40; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=e76f4ae-dirty; purpose=v5 §7.1 조건별 게이트 판정과 그룹 분해; sum_rule=Sum_j S_j = -1 (정확)
+condition,T0_K,phi,P_atm,reason,tau_r_base_s,tau_r_r2,premise_iv_ok,S_global,sum_S_direct,S1_abs_dev,S1_pass,sum_S_three_body_falloff,sum_S_bimolecular,frac_three_body,S3_control_pass,S4_step_conv_pass,top1_equation,top1_S,n_reactions_scanned,scan_wall_s
+A_1atm,2200.0,1.5,1.0,v5 §7.1 지정 조건,1.03797170e-04,0.999189,True,-0.99748928,-1.03919200,0.00251072,True,-0.04133885,-0.99785316,0.039780,True,False,N + NO <=> N2 + O,-0.777283,325,224.3
+B_20atm,2200.0,1.5,20.0,지정된 40 atm/φ1.5 대체 (R²=0.9014 < 0.95),2.55880168e-06,0.962256,True,-0.96874086,-1.06100723,0.03125914,True,0.16434469,-1.22535192,-0.154895,True,False,N + NO <=> N2 + O,-0.779678,325,213.3
+C_40atm,2200.0,0.5,40.0,진짜 40 atm. 삼체 turnover 비율 최대(1.58%),1.43338652e-05,0.999913,True,-1.00137591,-1.04171721,0.00137591,True,0.13185059,-1.17356780,-0.126570,True,False,N + NO <=> N2 + O,-0.676169,325,212.0

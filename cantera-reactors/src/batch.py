@@ -409,7 +409,8 @@ def _fit_relaxation(t: np.ndarray, oh: np.ndarray, x_eq: float
 def _run_once(T: float, P: float, phi: float, constant: str, t_max: float,
               rtol: float, atol: float, max_steps: int,
               fuel: str, oxidizer: str, mech: str,
-              stop_factor: float, x_oh_eq: float) -> tuple[dict, str]:
+              stop_factor: float, x_oh_eq: float,
+              multipliers: dict[int, float] | None = None) -> tuple[dict, str]:
     """t_max까지 한 번 적분하고 진단량을 모은다.
 
     `net.advance(고정 격자)`가 아니라 `net.step()`으로 **적분기 내부 스텝마다**
@@ -420,6 +421,12 @@ def _run_once(T: float, P: float, phi: float, constant: str, t_max: float,
          (v2 §6 첫 지적).
     """
     gas = make_gas(T, P, phi, fuel=fuel, oxidizer=oxidizer, mech=mech)
+    if multipliers:
+        # 속도상수만 스케일한다. Cantera는 역속도를 k_f/K_c 로 계산하므로
+        # **정·역이 함께 스케일되어 평형은 불변**이다 (v5 §2.3).
+        # 즉 이 섭동은 순수하게 kinetics만 건드린다 — 열역학은 그대로다.
+        for j, lam in multipliers.items():
+            gas.set_multiplier(float(lam), int(j))
     if constant == "V":
         reactor = ct.IdealGasReactor(gas, energy="on", clone=True)
     else:
@@ -508,6 +515,7 @@ def ignition_delay(
     oxidizer: str = "O2:1, N2:3.76",
     mech: str = "gri30.yaml",
     stop_factor: float = 5.0,
+    multipliers: dict[int, float] | None = None,
 ) -> IgnitionResult:
     """점화 지연을 세 정의로 동시에 계산한다.
 
@@ -543,7 +551,8 @@ def ignition_delay(
     t_try = t_max
     for attempt in range(max_retries + 1):
         d, err = _run_once(T, P, phi, constant, t_try, rtol, atol, max_steps,
-                           fuel, oxidizer, mech, stop_factor, res.X_OH_eq)
+                           fuel, oxidizer, mech, stop_factor, res.X_OH_eq,
+                           multipliers)
         res.n_retries = attempt
         res.t_end_used = t_try
         res.n_steps = d["n_steps"]

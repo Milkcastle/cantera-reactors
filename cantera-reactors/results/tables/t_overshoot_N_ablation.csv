@@ -1,0 +1,4 @@
+﻿# timestamp=2026-09-04T15:39:23; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=e76f4ae-dirty; purpose=v5 §7.2-2 N 화학 차단 결정 실험; condition=T0=2200.0 K, phi=1.5, P=1.0 atm, constant=V; n_N_reactions=107; overshoot_ratio=0.869835; verdict=NO 단독으로는 설명 안 됨
+case,n_reactions_blocked,T_max_K,t_Tmax_s,T_final_K,T_eq_UV_K,overshoot_K
+full_mech,0,3270.2996,1.690714e-05,3106.1592,3106.1592,164.1404
+N_chemistry_blocked,107,3264.6268,1.690714e-05,3121.8517,n/a (구속 평형),142.7751
