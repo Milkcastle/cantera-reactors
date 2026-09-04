@@ -127,10 +127,18 @@ def test_status_classification_covers_both_sides():
 # 건전성 — 원소 보존(A4)과 질량분율 합(A5) 이 CSTR 에서도 성립
 # --------------------------------------------------------------------------
 def test_cstr_conservation_A4_A5():
+    """원소 보존은 **혼합 형태**로 검사한다 (표준 규칙 §5-5, v9 §1).
+
+    `elem_err_max`는 상대오차가 아니라 **여유비** |ΔZ| / (atol + rtol·Z0)다.
+    1.0 미만이면 통과. 순수 상대오차를 쓰면 혼합물에 없는 원소(Ar, Z0~1e-34)에서
+    절대 편차 1e-34가 상대오차 83.5로 보고된다 — 그것이 v9 §1의 개정 이유다.
+    """
     s = solve_cstr(T_IN, ONE_ATM, PHI, 1e-3, eps=1e-6, H=100.0)
-    print(f"\n[A4/A5] 원소 상대오차 최대 {s.elem_err_max:.3e} (기준 1e-10), "
+    print(f"\n[A4/A5] 원소 여유비 최대 {s.elem_err_max:.3e} (기준 1.0), "
+          f"절대 편차 최대 {s.elem_abs_dev_max:.3e}, atol={s.elem_atol_used:.0e}, "
           f"|ΣY−1| 최대 {s.sumY_dev_max:.3e} (기준 1e-8)")
-    assert s.elem_err_max < 1e-10
+    print(f"        검사 제외 원소: {s.elem_excluded or '없음'}")
+    assert s.elem_err_max < 1.0, f"여유비 {s.elem_err_max:.3e}"
     assert s.sumY_dev_max < 1e-8
 
 

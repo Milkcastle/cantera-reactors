@@ -1,5 +1,5 @@
-﻿# timestamp=2026-09-05T01:12:27; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=0c139ca-dirty; purpose=v8 6-2 PressureController K_v 독립성; eps=1e-03; H=100*tau
+﻿# timestamp=2026-09-05T02:51:06; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=f06bc27-dirty; purpose=v8 6-2 PressureController K_v 독립성; eps=1e-04; H=100*tau
 pressure_coeff,tau_ext_s,rel_diff_vs_Kv1,eps
-1.0,7.87183989e-05,0.000000e+00,1e-03
-10.0,7.87183989e-05,0.000000e+00,1e-03
-100.0,7.87183989e-05,0.000000e+00,1e-03
+1.0,7.88901240e-05,0.000000e+00,1e-04
+10.0,7.88901240e-05,0.000000e+00,1e-04
+100.0,7.88901240e-05,0.000000e+00,1e-04

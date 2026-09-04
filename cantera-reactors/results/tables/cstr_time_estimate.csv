@@ -1,0 +1,14 @@
+﻿# timestamp=2026-09-05T02:51:14; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=f06bc27-dirty; purpose=Phase 2 전체 소요시간 추정; basis=파일럿 5케이스 평균 0.306 s/solve; worst_case_s=0.384
+item,n_solves,est_seconds
+2A 하강 스윕,45,13.8
+2A tau_ext 이분법 (12회),12,3.7
+P2-G4' 섭동 완화 (8 tau x 3 섭동크기 x 2회),48,14.7
+P2-G8a 냉시동 재계산 (5점),5,1.5
+P2-G8b 경로 독립성 (스텝비 0.9 스윕 + 5점),50,15.3
+P2-G8c 섭동 복귀 (5점 x 2),10,3.1
+P2-G6 N 차단 tau_ext (스윕+이분),57,17.5
+P2-G9 소염 직전 상태,3,0.9
+2B 상승/하강,146,44.7
+2B tau_ign/tau_ext 이분법,24,7.4
+§3.5 phi 스윕 4점 x (스윕+이분),228,69.9
+TOTAL,628,192.4

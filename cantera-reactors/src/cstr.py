@@ -50,15 +50,31 @@ STATUS_FAIL = "integrator_failure"
 
 EXT_DT = 100.0          # T < T_in + 100 K 이면 붕괴로 본다
 
-# 원소 보존 검사에서 **혼합물에 없는 원소를 제외**하는 문턱.
-# 근거: 산화제가 'O2:1, N2:3.76' 이라 Ar 은 혼합물에 없다. 그런데 continuation
-# 으로 넘어온 Y 에는 Ar 이 1e-34 수준의 수치 잡음으로 남고, 그 값을 분모로 쓴
-# 상대오차가 5.47, 83.5 같은 값이 된다 (절대 편차는 6e-34). 이 가짜 위반이
-# 체인 재시작을 계속 유발해 하강 스윕이 기어갔다. 실측 진단 기록:
-#   최악 편차 5.4651e+00, 원소 Ar: -6.31e-34 vs 초기 1.41e-34
-# 존재하는 원소(C,H,O,N)의 질량분율은 1e-2 규모이므로 1e-12 문턱이 안전하다.
+# 원소 보존 검사 — **표준 규칙 §5-5 혼합 형태** (개정 v9 §1)
+#
+#     |Δ Z_e| < ELEM_ATOL + ELEM_RTOL · Z_e,0
+#
+# 순수 상대오차를 쓰면 안 되는 이유(실측): 산화제가 'O2:1, N2:3.76' 이라 Ar 은
+# 혼합물에 없는데, continuation 으로 넘어온 Y 에 Ar 이 1e-34 수준 잡음으로 남고
+# **그 값을 분모로 쓴** 상대오차가 5.47, 83.5 가 됐다 (절대 편차 6.31e-34).
+# 이 가짜 위반이 체인 재시작을 계속 유발해 하강 스윕이 기어갔다.
+#   진단 기록: 최악 편차 5.4651e+00, 원소 Ar: -6.31e-34 vs 초기 1.41e-34
+# 같은 패턴이 v4 §7.1(A6 판정식)에서 한 번 나왔으므로 v9 에서 규칙으로 고정됐다.
+#
+# 혼합물에 아예 없는 원소는 검사 대상에서 빼되, **뺐다는 사실과 이유를 기록**한다
+# (조용히 건너뛰지 않는다 — CSTRState.elem_excluded).
 ELEM_PRESENT_FLOOR = 1e-12
 DEFAULT_H = 100.0       # 적분 지평 = H · τ
+
+# 수렴을 인정하기 전에 **최소한 이만큼의 체류시간**을 적분한다.
+# 파일럿에서 잡은 문제: 잔차 R = |dT/dt|·τ/T 는 τ 에 비례하므로, 작은 τ 의
+# 냉분기에서는 **초기조건 자체가 이미 R < ε** 이다. 그러면 적분을 한 스텝도
+# 하지 않고 "수렴"으로 판정한다.
+#   실측 (T_in=1000 K, cold IC, ε=1e-4): τ=1e-4 → R=7.2e-9, τ=3 s → R=9.4e-5
+#   (아슬아슬하게 통과), τ=10 s → R=4.3e-4 (통과 못 하고 적분해서 점화 검출)
+# 즉 τ=3 s 의 "수렴"은 t=0 의 값일 뿐 정상상태에 도달한 증거가 아니다.
+# CSTR 은 정상상태를 세우는 데 몇 체류시간이 필요하므로 그만큼은 적분한다.
+MIN_SPAN_TAU = 5.0
 # PressureController 계수 K_v [kg/s/Pa].  ṁ_out = ṁ_primary + K_v (P1 − P2)
 # 채택 근거 (v8 §6-2 "정상상태에서 P가 목표압과 일치하는지 매 케이스 검증"):
 # K_v 를 1e-3 → 1e2 로 5자리 바꿔가며 측정하니 dP/P 가 정확히 1/K_v 로 스케일했고
@@ -100,7 +116,11 @@ class CSTRState:
     tau_actual: float = float("nan")       # m/ṁ 실측 (지정 τ와 일치해야 함)
     n_steps: int = 0
     wall_time_s: float = float("nan")
-    elem_err_max: float = float("nan")
+    elem_err_max: float = float("nan")       # 혼합 형태 여유비 max(|ΔZ|/(atol+rtol·Z0))
+    elem_abs_dev_max: float = float("nan")   # 절대 편차 max|ΔZ|
+    elem_atol_used: float = float("nan")
+    elem_excluded: str = ""                  # 혼합물에 없어 제외한 원소 (기록)
+    ever_hot: bool = False                   # T 가 한 번이라도 T_in+100 을 넘었나
     sumY_dev_max: float = float("nan")
     X: np.ndarray | None = None
     Y: np.ndarray | None = None
@@ -192,14 +212,24 @@ def solve_cstr(T_in: float, P: float, phi: float, tau: float,
                multipliers: dict[int, float] | None = None) -> CSTRState:
     """CSTR 을 적분해 정상상태 여부를 **이진 판정**한다 (v8 §3.3).
 
-    | 결과                                | 판정            |
-    |-------------------------------------|-----------------|
-    | T < T_in + 100 K 로 붕괴            | extinguished    |
-    | T 높게 유지 + R < eps               | lit             |
-    | 지평 H·τ 안에 어느 쪽도 아님        | indeterminate   |
+    | 결과                                        | 판정            |
+    |---------------------------------------------|-----------------|
+    | 한 번 뜨거웠다가 T < T_in + 100 K 로 붕괴   | extinguished    |
+    | T 낮은 채로 R < eps (수렴한 냉분기)         | extinguished    |
+    | T 높게 유지 + R < eps                       | lit             |
+    | 지평 H·τ 안에 어느 쪽도 아님                | indeterminate   |
 
     `indeterminate` 는 제외하지 않고 기록한다. 접선분기 근방의 임계 감속은
     버그가 아니라 물리다 (v8 §6-5).
+
+    **왜 "한 번 뜨거웠다가"가 필요한가** (파일럿에서 잡은 버그):
+    v8 §3.3 의 문구를 그대로 구현하면 `T < T_in + 100` 이 즉시 발화한다.
+    하강 스윕(뜨거운 IC)에서는 맞지만, **2B 상승 스윕은 냉분기(T = T_in)에서
+    출발하므로 첫 스텝에 무조건 extinguished 가 되어 점화를 영원히 검출하지
+    못한다.** 실측: T_in=1000 K, τ=1e-6 s, cold IC -> 1 스텝, t/τ=0.00.
+    따라서 붕괴 판정은 **T 가 한 번이라도 T_in + 100 을 넘은 뒤**에만 적용하고,
+    그렇지 않은 경우는 잔차가 수렴해야 냉분기 정상상태로 인정한다.
+    이러면 두 스윕 방향 모두에서 이진 판정이 성립한다.
     """
     t0 = time.perf_counter()
     b = build_cstr(T_in, P, phi, tau, init_TPY, volume, fuel, oxidizer, mech)
@@ -215,14 +245,18 @@ def solve_cstr(T_in: float, P: float, phi: float, tau: float,
     i_no = names.index("NO")
 
     # 혼합물에 실제로 존재하는 원소만 추적한다 (위 ELEM_PRESENT_FLOOR 참조)
-    el0 = {e: v for e in ph.element_names
-           if (v := float(ph.elemental_mass_fraction(e))) > ELEM_PRESENT_FLOOR}
+    _z0 = {e: float(ph.elemental_mass_fraction(e)) for e in ph.element_names}
+    el0 = {e: v for e, v in _z0.items() if v > ELEM_PRESENT_FLOOR}
+    excluded = {e: v for e, v in _z0.items() if v <= ELEM_PRESENT_FLOOR}
+    res_excluded = "; ".join(f"{e}(Z0={v:.2e})" for e, v in excluded.items())
     t_end = H * tau
     res = CSTRState(status=STATUS_INDET, T_in=T_in, P=P, phi=phi, tau=tau,
                     branch=branch, H_used=H, species_names=names)
 
     n_steps = 0
-    elem_err = 0.0
+    ever_hot = bool(ph.T >= T_in + EXT_DT)   # IC 가 이미 뜨거운가 (하강 스윕)
+    elem_err = 0.0        # 혼합 형태 여유비
+    elem_abs = 0.0        # 절대 편차
     sumY_dev = 0.0
     t_steady = float("nan")
     R = float("nan")
@@ -243,22 +277,31 @@ def solve_cstr(T_in: float, P: float, phi: float, tau: float,
         # 건전성 (v8 §6, A4/A5) — 매 스텝
         sumY_dev = max(sumY_dev, abs(float(np.sum(ph.Y)) - 1.0))
         for e, v0 in el0.items():
-            elem_err = max(elem_err,
-                           abs(float(ph.elemental_mass_fraction(e)) - v0) / v0)
+            d = abs(float(ph.elemental_mass_fraction(e)) - v0)
+            elem_abs = max(elem_abs, d)
+            # 표준 규칙 §5-5: |Δq| < atol + rtol·|q_ref|  -> 여유비로 환산
+            elem_err = max(elem_err, d / (settings.ELEM_ATOL
+                                          + settings.ELEM_RTOL * v0))
 
-        # 소염 판정 (이진)
-        if ph.T < T_in + EXT_DT:
+        # 한 번이라도 뜨거워졌는가 (붕괴 판정의 전제)
+        if ph.T >= T_in + EXT_DT:
+            ever_hot = True
+
+        # 붕괴 판정 — **뜨거웠던 적이 있을 때만** (위 docstring 참조)
+        if ever_hot and ph.T < T_in + EXT_DT:
             res.status = STATUS_EXT
             t_steady = net.time
             break
 
-        # 해석적 RHS 잔차 (§3.2) — T 기반 판정을 쓰지 않는다
+        # 해석적 RHS 잔차 (§3.2) — T 기반 '수렴' 판정을 쓰지 않는다.
+        # T 는 어느 분기인지 고르는 데만 쓰고, 수렴 여부는 잔차가 정한다.
         dT, dY = cstr_rhs(reactor, float(b["mfc"].mass_flow_rate), Y_in, h_in)
         r_T = abs(dT) * tau / ph.T
         r_cho = np.abs(dY[icho]) * tau
         R = max(r_T, float(np.max(r_cho)))
-        if R < eps:
-            res.status = STATUS_LIT
+        # 최소 적분 구간을 채운 뒤에만 수렴을 인정한다 (위 MIN_SPAN_TAU 참조)
+        if R < eps and net.time >= MIN_SPAN_TAU * tau:
+            res.status = STATUS_LIT if ph.T >= T_in + EXT_DT else STATUS_EXT
             t_steady = net.time
             break
 
@@ -287,6 +330,10 @@ def solve_cstr(T_in: float, P: float, phi: float, tau: float,
     res.t_to_steady_over_tau = float(t_steady / tau)
     res.tau_actual = float(reactor.mass / float(b["mfc"].mass_flow_rate))
     res.elem_err_max = elem_err
+    res.elem_abs_dev_max = elem_abs
+    res.elem_atol_used = settings.ELEM_ATOL
+    res.elem_excluded = res_excluded
+    res.ever_hot = ever_hot
     res.sumY_dev_max = sumY_dev
     res.wall_time_s = time.perf_counter() - t0
 
@@ -316,11 +363,12 @@ class SweepResult:
 def down_sweep(T_in: float, P: float, phi: float, eps: float,
                H: float = DEFAULT_H, tau_start: float = 1.0,
                ratio: float = 0.8, tau_min: float = 1e-7,
-               elem_tol: float = 1e-10, sumy_tol: float = 1e-8,
+               elem_tol: float = 1.0, sumy_tol: float = 1e-8,
                verbose: bool = False, **kw) -> SweepResult:
     """점화 상태에서 τ 를 줄여가는 continuation. 첫 non-lit 에서 멈춘다.
 
-    체인 오염 방지 (v3 §6-2, v8 §3.4): 매 스텝 원소 보존과 |ΣY−1| 을 확인하고,
+    체인 오염 방지 (v3 §6-2, v8 §3.4): 매 스텝 원소 보존(혼합 형태 여유비
+    `elem_tol=1.0` = 문턱 자체)과 |ΣY−1| 을 확인하고,
     위반하면 체인을 끊고 **직전 known-good 에서 절반 스텝으로 재시작**한다.
     실패를 넘겨받지 않는다.
     """
