@@ -1,0 +1,5 @@
+﻿# timestamp=2026-09-04T13:00:18; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=8777460-dirty; purpose=v3 §7.1-1 멱법칙 지수 회귀; model=ln y = c + s ln P; note=m = a - b 는 최소제곱 선형성에 의한 항등식이며 물리 검증이 아니다. 반증 가능한 예측은 b 이다.
+T0_K,phi,a_tau1_exponent,r2_tau1,b_window_exponent,r2_window,m_ratio_exponent,r2_ratio,identity_residual_m_minus_a_plus_b,predicted_m_equals_a_minus_b
+2200.0,0.5,0.900382,0.99889448,1.201327,0.84877632,-0.300945,0.28323962,1.887e-15,-0.300945
+2200.0,1.5,0.895540,0.99909544,2.119997,0.99006003,-1.224457,0.97572580,4.441e-16,-1.224457
+2000.0,1.5,0.860651,0.99901843,2.133340,0.95824862,-1.272689,0.90241487,2.220e-15,-1.272689

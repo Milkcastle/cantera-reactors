@@ -1,0 +1,5 @@
+﻿# timestamp=2026-09-04T13:00:23; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=8777460-dirty; purpose=§0-⑤ 재조사 — τ_r / overshoot / W99 의 P 스케일링; prediction=b_r = 1 이분자 지배, b_r = 2 삼체 지배
+T0_K,phi,b_r_relaxation_exponent,r2_tau_r,overshoot_exponent,r2_overshoot,b_window_exponent,r2_window,b_minus_b_r
+2200.0,0.5,0.974643,0.99533286,0.014551,0.41747559,1.201327,0.84877632,0.226684
+2200.0,1.5,1.240395,0.99962565,0.037453,0.98579720,2.119997,0.99006003,0.879602
+2000.0,1.5,1.326306,0.99922467,0.046416,0.99032522,2.133340,0.95824862,0.807035

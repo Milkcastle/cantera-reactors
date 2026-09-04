@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import time
+import warnings
 from dataclasses import dataclass, field
 
 import cantera as ct
@@ -156,6 +157,12 @@ DTDT_MIN = 1.0e5      # (ii) max(dT/dt) > 1e5 K/s
 # (iii) 최대점 인덱스가 첫/끝 출력점이 아님 — 아래 코드에서 검사
 
 DEFAULT_MAX_STEPS = 200_000
+# GRI-Mech 3.0 NASA 다항식의 상한 분포:
+#   3000 K: CH3O 1종 / 3500 K: 27종(주요종 전부) / 4000 K: 2종 / 5000 K: 10종 / 6000 K: 13종
+# Cantera의 ChemEquil 경고는 최소값(3000 K, CH3O)을 기준으로 나오지만,
+# 연소 후 가스에서 X_CH3O ~ 1e-15~1e-12 이라 평형 조성에 영향이 없다.
+# 실질 한계는 주요종의 3500 K다.
+THERMO_TMAX_MAJOR = 3500.0
 # [s] 초기 적분 상한. 미점화 시 10배씩 최대 3회 재시도 (최대 1e4 s).
 # 10 s로 잡은 근거: 1000 K, 1 atm, φ=1의 τ가 1.07 s라 1 s로 두면 저온 케이스가
 # 매번 재시도로 두 번 적분된다. 미점화 혼합물은 스텝이 거의 안 들어가므로
@@ -205,6 +212,17 @@ class IgnitionResult:
     # 건전성 (스텝 단위 — 출력점 샘플링이 아니다)
     max_Ysum_err: float = float("nan")
     min_Y: float = float("nan")
+    # OH 평탄역 진단 (v3 §7.4 스키마)
+    X_OH_peak: float = float("nan")
+    X_OH_eq: float = float("nan")
+    oh_overshoot: float = float("nan")     # peak / equilibrium
+    oh_window_99: float = float("nan")     # X_OH >= 0.99*peak 인 시간 창 폭 [s]
+    oh_window_closed: bool = False         # 창이 적분 구간 안에서 닫혔는가
+    tau_window_ratio: float = float("nan")  # oh_window_99 / tau1
+    tau_def_flag: bool = False             # tau_window_ratio > 2
+    # 열역학 외삽 감시 (§0-⑤ / §4 방어 로직)
+    T_eq_K: float = float("nan")
+    thermo_extrap_flag: bool = False       # T_eq > 3500 K (주요 27종의 Tmax)
     # τ1 해상도 진단
     tau1_raw: float = float("nan")       # 격자점 그대로
     tau1_local_dt_over_tau: float = float("nan")  # 국소 스텝폭 / tau1
@@ -224,6 +242,14 @@ class IgnitionResult:
             "rtol": self.rtol, "atol": self.atol, "max_steps": self.max_steps,
             "n_steps": self.n_steps, "t_end_used_s": self.t_end_used,
             "t_reached_s": self.t_reached,
+            "X_OH_peak": self.X_OH_peak, "X_OH_eq": self.X_OH_eq,
+            "oh_overshoot": self.oh_overshoot,
+            "oh_window_99": self.oh_window_99,
+            "oh_window_closed": self.oh_window_closed,
+            "tau_window_ratio": self.tau_window_ratio,
+            "tau_def_flag": self.tau_def_flag,
+            "T_eq_K": self.T_eq_K,
+            "thermo_extrap_flag": self.thermo_extrap_flag,
             "n_retries": self.n_retries, "wall_time_s": self.wall_time_s,
             "T_final_K": self.T_final, "P_final_atm": self.P_final / ct.one_atm,
             "max_Ysum_err": self.max_Ysum_err, "min_Y": self.min_Y,
@@ -281,6 +307,38 @@ def _parabolic_peak(x: np.ndarray, y: np.ndarray, i: int) -> float:
     return float(xv)
 
 
+def _level_window(t: np.ndarray, y: np.ndarray, level: float) -> float:
+    """y >= level 인 시간 창의 폭. 양쪽 교차점을 **선형보간**으로 잡는다.
+
+    격자점을 그대로 빼면(t[hi] - t[lo]) 창 폭이 국소 스텝폭만큼 양자화된다.
+    v3 §5-1의 규칙(파생량을 격자에서 유한차분하지 않는다)을 따른다.
+
+    주의 — 이 지표에는 원리적 한계가 있다. y가 최댓값 뒤에 평형값으로
+    수렴하는 경우, `level`이 평형값보다 낮으면 창이 영원히 닫히지 않는다.
+    즉 이 지표가 의미를 가지려면 `level > y_eq`, 곧
+    `frac > y_eq / y_peak = 1 / overshoot` 이어야 한다.
+    실제로 2200 K, φ=1.5, 1 atm에서 overshoot = 1.052 이므로
+    1/overshoot = 0.9506 이고, frac=0.95로 재면 W가 52초로 발산한다.
+    **따라서 이 창 폭은 라디칼 완화 시간척도의 깨끗한 대리량이 아니다** —
+    완화 속도와 오버슛 진폭을 함께 잰다. 깨끗한 척도는 `oh_relaxation_time()`.
+    """
+    idx = np.nonzero(y >= level)[0]
+    if idx.size == 0:
+        return float("nan")
+    lo, hi = int(idx[0]), int(idx[-1])
+    if lo > 0 and y[lo] != y[lo - 1]:
+        f = (level - y[lo - 1]) / (y[lo] - y[lo - 1])
+        t_lo = t[lo - 1] + f * (t[lo] - t[lo - 1])
+    else:
+        t_lo = t[lo]
+    if hi < len(t) - 1 and y[hi] != y[hi + 1]:
+        f = (y[hi] - level) / (y[hi] - y[hi + 1])
+        t_hi = t[hi] + f * (t[hi + 1] - t[hi])
+    else:
+        t_hi = t[hi]
+    return float(t_hi - t_lo)
+
+
 def _first_crossing(t: np.ndarray, T: np.ndarray, level: float) -> float:
     """T가 level을 처음 넘는 시각을 선형보간으로. 못 넘으면 NaN."""
     idx = np.nonzero(T >= level)[0]
@@ -326,6 +384,11 @@ def _run_once(T: float, P: float, phi: float, constant: str, t_max: float,
     t_marker = float("nan")     # ΔT = 400 K 도달 시각 (조기 종료 기준점)
     n_steps = 0
     err_msg = ""
+    # OH 평탄역이 닫혔는지 추적한다. stop_factor*t_marker만으로 멈추면
+    # 고온(2200 K)에서 OH 99% 창이 잘려 창 폭이 과소평가된다 — 실제로
+    # 2200 K/φ=1.5의 창 폭(6.1e-5 s)은 5*t_marker(7.3e-5 s)에 육박한다.
+    oh_max, oh_argmax = ohs[0], 0
+    oh_window_closed = False
     while True:
         if n_steps >= max_steps:
             err_msg = (f"max_steps={max_steps} 도달 (t={net.time:.6e} s / "
@@ -343,11 +406,19 @@ def _run_once(T: float, P: float, phi: float, constant: str, t_max: float,
         Yv = ph.Y
         ysum_err.append(abs(float(np.sum(Yv)) - 1.0)); ymin.append(float(np.min(Yv)))
 
+        oh_now = ohs[-1]
+        if oh_now > oh_max:
+            oh_max, oh_argmax = oh_now, len(ohs) - 1
+        elif len(ohs) - 1 > oh_argmax and oh_now < 0.99 * oh_max:
+            oh_window_closed = True
+
         if np.isnan(t_marker) and ph.T >= T + DT_IGN:
             t_marker = net.time
-        # 조기 종료: 점화가 확인되면 피크를 충분히 지나친 뒤 멈춘다.
+        # 조기 종료: 점화가 확인되고, 피크를 충분히 지나쳤으며,
+        # OH 99% 평탄역이 닫힌 뒤에 멈춘다.
         # (마지막 점이 argmax가 되는 것을 막기 위해 여유를 둔다 — 조건 (iii))
-        if not np.isnan(t_marker) and net.time >= stop_factor * t_marker:
+        if (not np.isnan(t_marker) and net.time >= stop_factor * t_marker
+                and oh_window_closed):
             break
         if net.time >= t_max:
             break
@@ -357,6 +428,7 @@ def _run_once(T: float, P: float, phi: float, constant: str, t_max: float,
         "dTdt": np.array(dTs), "X_OH": np.array(ohs),
         "ysum_err": np.array(ysum_err), "ymin": np.array(ymin),
         "n_steps": n_steps, "t_reached": ts[-1],
+        "oh_window_closed": oh_window_closed,
         "X_final": np.array(reactor.phase.X),
         "species_names": list(reactor.phase.species_names),
     }, err_msg)
@@ -431,6 +503,33 @@ def ignition_delay(
             j_oh = int(np.argmax(d["X_OH"]))
             res.tau2 = _parabolic_peak(t_arr, d["X_OH"], j_oh)
             res.tau3 = _first_crossing(t_arr, d["T"], T + DT_IGN)
+
+            # --- OH 평탄역 진단 (v3 §4, §7.4) -----------------------------
+            oh = d["X_OH"]
+            pk = float(np.max(oh))
+            res.X_OH_peak = pk
+            # 교차점을 선형보간으로 잡는다. 격자점을 그대로 빼면 v3 §5-1
+            # ("파생량을 출력격자에서 유한차분하지 마라")을 어기는 셈이다.
+            # 실측 영향은 0.2~1.2% 수준이지만 규칙은 규칙이다.
+            res.oh_window_99 = _level_window(t_arr, oh, 0.99 * pk)
+            res.oh_window_closed = bool(d["oh_window_closed"])
+            eq = make_gas(T, P, phi, fuel=fuel, oxidizer=oxidizer, mech=mech)
+            with warnings.catch_warnings():
+                # Cantera는 T > 3000 K에서 UserWarning을 낸다. 그 3000 K는
+                # **CH3O 단 1종**의 NASA 다항식 상한이고, 연소 후 가스에서
+                # X_CH3O ~ 1e-15~1e-12 이라 평형 조성에 영향이 없다.
+                # 주요 27종(H2,H,O,O2,OH,H2O,CO,CO2,CH4,...)의 상한은 3500 K다.
+                # 따라서 경고를 삼키되, **3500 K 초과는 플래그로 남긴다.**
+                warnings.simplefilter("ignore", UserWarning)
+                eq.equilibrate("UV" if constant == "V" else "HP")
+            res.T_eq_K = float(eq.T)
+            res.thermo_extrap_flag = bool(eq.T > THERMO_TMAX_MAJOR)
+            res.X_OH_eq = float(eq.X[eq.species_index("OH")])
+            if res.X_OH_eq > 0:
+                res.oh_overshoot = pk / res.X_OH_eq
+            if res.tau1 > 0:
+                res.tau_window_ratio = res.oh_window_99 / res.tau1
+                res.tau_def_flag = bool(res.tau_window_ratio > 2.0)
             taus = [x for x in (res.tau1, res.tau2, res.tau3)
                     if np.isfinite(x) and x > 0]
             res.tau_ratio = max(taus) / min(taus) if len(taus) == 3 else float("nan")

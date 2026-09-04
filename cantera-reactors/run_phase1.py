@@ -652,6 +652,482 @@ def tau_definition_study() -> list[dict]:
 
 
 # ==========================================================================
+# v3 §7.1-1 — P 의존성 검증 (스윕 전 사전 조건)
+# ==========================================================================
+# v3 §4가 요구한 것: "τ₁은 T에 지수적으로 감소, OH 평탄역 폭은 삼체 재결합
+# 지배라 T에 거의 무관"이라는 메커니즘이 참이면 **압력 의존성을 예측할 수
+# 있다.** 예측과 실측을 대조해 메커니즘을 확정하거나 §0-⑤로 되돌아간다.
+#
+#   τ₁ ∝ P^(-a),  W(창 폭) ∝ P^(-b),  W/τ₁ ∝ P^(a-b)
+#
+# **중요 — 지시서가 요구한 대조가 항등식인 건**:
+# 세 지수를 모두 같은 데이터의 log-log 최소제곱으로 뽑으면
+#   slope(ln W - ln τ₁) = slope(ln W) - slope(ln τ₁) = (-b) - (-a) = a - b
+# 가 **선형성에 의해 기계적으로 성립**한다. 즉 "W/τ₁의 실측 스케일링이
+# a-b와 일치하는가"는 반증 불가능한 검사다. 그 사실을 숨기지 않고 항등식
+# 잔차를 그대로 출력한다 (규율 ④).
+#
+# **실제로 반증 가능한 예측은 b 다.** "삼체 재결합 지배"가 참이면 b가
+# 특정 값이어야 한다. 그것을 측정해서 판정한다.
+
+P_DEP_CONDITIONS = [(2200.0, 0.5), (2200.0, 1.5), (2000.0, 1.5)]
+P_DEP_PRESSURES = [1.0, 5.0, 10.0, 20.0, 40.0]   # atm
+
+
+def _loglog_fit(x: np.ndarray, y: np.ndarray) -> tuple[float, float]:
+    """ln y = c + s ln x 의 (s, R²)."""
+    lx, ly = np.log(x), np.log(y)
+    s, c = np.polyfit(lx, ly, 1)
+    pred = s * lx + c
+    ss_res = float(np.sum((ly - pred) ** 2))
+    ss_tot = float(np.sum((ly - ly.mean()) ** 2))
+    r2 = 1.0 - ss_res / ss_tot if ss_tot > 0 else float("nan")
+    return float(s), r2
+
+
+def pressure_dependence_study() -> dict:
+    hr("v3 §7.1-1  P 의존성 검증 — τ 정의 메커니즘의 예측 대조")
+    S = settings
+    print(f"  조건 {len(P_DEP_CONDITIONS)}개 × P {P_DEP_PRESSURES} atm "
+          f"= {len(P_DEP_CONDITIONS)*len(P_DEP_PRESSURES)} 런 "
+          f"(constant='{CONSTANT}')")
+    print(f"  측정: τ₁, OH 99% 창 폭 W, W/τ₁, max/min\n")
+
+    rows, fits = [], []
+    for T, phi in P_DEP_CONDITIONS:
+        print(f"  [T={T:.0f} K, φ={phi}]")
+        print(f"    {'P [atm]':>8s} {'status':>10s} {'tau1 [s]':>13s} "
+              f"{'W [s]':>13s} {'W/tau1':>9s} {'max/min':>8s} "
+              f"{'overshoot':>10s} {'창닫힘':>7s} {'steps':>7s}")
+        taus, Ws, Ps = [], [], []
+        for Patm in P_DEP_PRESSURES:
+            r = ignition_delay(T, Patm * ATM, phi, constant=CONSTANT,
+                               rtol=S.ADOPTED_RTOL, atol=S.ADOPTED_ATOL,
+                               max_steps=S.ADOPTED_MAX_STEPS, t_max=DEFAULT_T_MAX)
+            _record_failure(r, "Phase1-Pdep", f"T{T:.0f}_phi{phi}_P{Patm:.0f}")
+            print(f"    {Patm:8.1f} {r.status:>10s} {r.tau1:13.5e} "
+                  f"{r.oh_window_99:13.5e} {r.tau_window_ratio:9.4f} "
+                  f"{r.tau_ratio:8.4f} {r.oh_overshoot:10.4f} "
+                  f"{str(r.oh_window_closed):>7s} {r.n_steps:7d}")
+            rows.append({"T0_K": T, "phi": phi, "P_atm": Patm,
+                         "status": r.status,
+                         "tau1_s": f"{r.tau1:.8e}", "tau2_s": f"{r.tau2:.8e}",
+                         "tau3_s": f"{r.tau3:.8e}",
+                         "tau_ratio_maxmin": f"{r.tau_ratio:.6f}",
+                         "oh_window_99_s": f"{r.oh_window_99:.8e}",
+                         "tau_window_ratio": f"{r.tau_window_ratio:.6f}",
+                         "oh_window_closed": r.oh_window_closed,
+                         "X_OH_peak": f"{r.X_OH_peak:.8e}",
+                         "X_OH_eq": f"{r.X_OH_eq:.8e}",
+                         "oh_overshoot": f"{r.oh_overshoot:.6f}",
+                         "tau_def_flag": r.tau_def_flag,
+                         "n_steps": r.n_steps,
+                         "wall_time_s": f"{r.wall_time_s:.4f}"})
+            if r.status == STATUS_IGNITED:
+                taus.append(r.tau1); Ws.append(r.oh_window_99); Ps.append(Patm)
+
+        Ps_a, taus_a, Ws_a = np.array(Ps), np.array(taus), np.array(Ws)
+        s_tau, r2_tau = _loglog_fit(Ps_a, taus_a)
+        s_W, r2_W = _loglog_fit(Ps_a, Ws_a)
+        s_R, r2_R = _loglog_fit(Ps_a, Ws_a / taus_a)
+        a, b = -s_tau, -s_W
+        resid = abs(s_R - (a - b))
+        print(f"    회귀: a = -d(ln τ₁)/d(ln P) = {a:+.4f}  (R² = {r2_tau:.6f})")
+        print(f"          b = -d(ln W)/d(ln P)   = {b:+.4f}  (R² = {r2_W:.6f})")
+        print(f"          m = d(ln(W/τ₁))/d(ln P) = {s_R:+.4f}  (R² = {r2_R:.6f})")
+        print(f"          항등식 |m - (a-b)| = {resid:.3e}  "
+              f"<- 최소제곱 선형성에 의한 항등식. 물리 검증 아님")
+        fits.append({"T0_K": T, "phi": phi,
+                     "a_tau1_exponent": f"{a:.6f}", "r2_tau1": f"{r2_tau:.8f}",
+                     "b_window_exponent": f"{b:.6f}", "r2_window": f"{r2_W:.8f}",
+                     "m_ratio_exponent": f"{s_R:.6f}", "r2_ratio": f"{r2_R:.8f}",
+                     "identity_residual_m_minus_a_plus_b": f"{resid:.3e}",
+                     "predicted_m_equals_a_minus_b": f"{a-b:.6f}"})
+        print()
+
+    io.write_table(io.TABLES / "pressure_dependence_runs.csv", rows,
+                   io.provenance(purpose="v3 §7.1-1 P 의존성 검증 — 15런 원시 데이터",
+                                 constant=CONSTANT, rtol=S.ADOPTED_RTOL,
+                                 atol=S.ADOPTED_ATOL,
+                                 max_steps=S.ADOPTED_MAX_STEPS))
+    io.write_table(io.TABLES / "pressure_dependence_fits.csv", fits,
+                   io.provenance(purpose="v3 §7.1-1 멱법칙 지수 회귀",
+                                 model="ln y = c + s ln P",
+                                 note="m = a - b 는 최소제곱 선형성에 의한 항등식이며 물리 검증이 아니다. 반증 가능한 예측은 b 이다."))
+
+    # --- 판정 ---------------------------------------------------------------
+    hr("P 의존성 — 판정")
+    a_all = [float(f["a_tau1_exponent"]) for f in fits]
+    b_all = [float(f["b_window_exponent"]) for f in fits]
+    m_all = [float(f["m_ratio_exponent"]) for f in fits]
+    print(f"  a (τ₁ 지수)  = {['%.3f' % v for v in a_all]}  평균 {np.mean(a_all):+.4f}")
+    print(f"  b (창 폭 지수) = {['%.3f' % v for v in b_all]}  평균 {np.mean(b_all):+.4f}")
+    print(f"  m (비 지수)   = {['%.3f' % v for v in m_all]}  평균 {np.mean(m_all):+.4f}")
+    print(f"\n  지시서 예측: a ≈ 0.5–1.0 (메탄 점화), b ≈ 1 (삼체 재결합 ∝ 1/[M])")
+    print(f"  그 경우 m = a - b ≈ -0.5 ~ 0  ->  압력이 오르면 W/τ₁이 줄어")
+    print(f"  위반이 약해진다.")
+    a_ok = all(0.5 <= v <= 1.0 for v in a_all)
+    b_ok = all(abs(v - 1.0) <= 0.20 for v in b_all)      # 20% 이내
+    m_ok = all(v < 0 for v in m_all)
+    print(f"\n  판정 (각 조건 전부에 대해):")
+    print(f"    a ∈ [0.5, 1.0]        : {'PASS' if a_ok else 'FAIL'}")
+    print(f"    |b - 1| ≤ 0.20        : {'PASS' if b_ok else 'FAIL'}  "
+          f"<- 반증 가능한 핵심 예측")
+    print(f"    m < 0 (P↑ 이면 위반 완화): {'PASS' if m_ok else 'FAIL'}")
+
+    # 위반 건수의 실측 P 의존성
+    print(f"\n  실측: tau_ratio >= 2 위반 건수 (P별)")
+    for Patm in P_DEP_PRESSURES:
+        v = [r for r in rows if r["P_atm"] == Patm
+             and float(r["tau_ratio_maxmin"]) >= 2.0]
+        print(f"    P = {Patm:5.1f} atm : {len(v)}/{len(P_DEP_CONDITIONS)}건 위반")
+    return {"fits": fits, "rows": rows, "a_ok": a_ok, "b_ok": b_ok, "m_ok": m_ok,
+            "a": a_all, "b": b_all, "m": m_all}
+
+
+# ==========================================================================
+# v3 §7.1-2 — ROP 분석 (스윕 전 사전 조건)
+# ==========================================================================
+# "삼체 재결합이 지배한다"는 아직 **주장**이다. rate-of-production 분석으로
+# OH 소비 상위 3개 반응을 실제로 뽑아내야 사실이 된다 (v3 §4).
+
+def rop_analysis(T: float = 2200.0, Patm: float = 1.0, phi: float = 1.5
+                 ) -> list[dict]:
+    hr(f"v3 §7.1-2  ROP 분석 — OH 소비 상위 반응 "
+       f"({T:.0f} K, φ={phi}, {Patm:.0f} atm)")
+    from src.mech import make_gas
+    S = settings
+    P = Patm * ATM
+
+    ref = ignition_delay(T, P, phi, constant=CONSTANT, rtol=S.ADOPTED_RTOL,
+                         atol=S.ADOPTED_ATOL, max_steps=S.ADOPTED_MAX_STEPS)
+    print(f"  τ₁ = {ref.tau1:.5e} s, τ₂(OH 최대) = {ref.tau2:.5e} s, "
+          f"창 폭 = {ref.oh_window_99:.5e} s")
+    print(f"  X_OH peak = {ref.X_OH_peak:.5e}, X_OH eq = {ref.X_OH_eq:.5e}, "
+          f"초평형비 = {ref.oh_overshoot:.4f}")
+
+    # OH 궤적을 다시 뽑아 평가 시점을 정한다
+    g = make_gas(T, P, phi)
+    rct = ct.IdealGasReactor(g, energy="on", clone=True)
+    net = ct.ReactorNet([rct]); net.rtol, net.atol = S.ADOPTED_RTOL, S.ADOPTED_ATOL
+    i_oh = rct.phase.species_index("OH")
+    ts, ohs = [0.0], [rct.phase.X[i_oh]]
+    while net.time < 30 * ref.tau2:
+        net.step()
+        ts.append(net.time); ohs.append(rct.phase.X[i_oh])
+    ts_a, ohs_a = np.array(ts), np.array(ohs)
+    pk = float(np.max(ohs_a))
+    idx99 = np.nonzero(ohs_a >= 0.99 * pk)[0]
+    t_hi = float(ts_a[idx99[-1]])                     # 평탄역이 끝나는 시각
+    x_half = 0.5 * (pk + ref.X_OH_eq)                 # 피크→평형 중간
+    after = np.nonzero((ts_a > ts_a[int(np.argmax(ohs_a))]) & (ohs_a <= x_half))[0]
+    t_half = float(ts_a[after[0]]) if after.size else float("nan")
+
+    eval_points = [("평탄역 끝 (X_OH = 0.99·peak)", t_hi),
+                   ("피크→평형 중간 (X_OH = (peak+eq)/2)", t_half)]
+
+    rows = []
+    for label, t_eval in eval_points:
+        if not np.isfinite(t_eval):
+            print(f"\n  [{label}] 도달하지 못함 — 건너뜀")
+            continue
+        # 그 시각의 상태를 다시 만든다 (새 반응기 — 상태 누수 방지)
+        g2 = make_gas(T, P, phi)
+        r2 = ct.IdealGasReactor(g2, energy="on", clone=True)
+        n2 = ct.ReactorNet([r2]); n2.rtol, n2.atol = S.ADOPTED_RTOL, S.ADOPTED_ATOL
+        n2.advance(t_eval)
+        ph = r2.phase
+
+        q = ph.net_rates_of_progress          # kmol/m^3/s, 반응별 순진행속도
+        w_oh = ph.net_production_rates[i_oh]  # kmol/m^3/s, OH 순생성속도
+        c_oh = ph.concentrations[i_oh]        # kmol/m^3
+        # 반응별 OH 기여 = (nu_prod - nu_react) * q
+        contrib = np.array([
+            (ph.product_stoich_coeff(i_oh, j) - ph.reactant_stoich_coeff(i_oh, j)) * q[j]
+            for j in range(ph.n_reactions)])
+        cons = contrib[contrib < 0]
+        total_cons = float(-np.sum(cons))     # 총 소비속도 (양수)
+        order = np.argsort(contrib)           # 가장 음수인 것부터
+
+        tau_chem = c_oh / abs(w_oh) if w_oh != 0 else float("inf")
+        print(f"\n  [{label}]  t = {t_eval:.5e} s, T = {ph.T:.2f} K, "
+              f"X_OH = {ph.X[i_oh]:.5e}")
+        print(f"    OH 순생성속도 ω_OH = {w_oh:+.5e} kmol/m³/s, "
+              f"c_OH = {c_oh:.5e} kmol/m³")
+        print(f"    화학 특성시간 c_OH/|ω_OH| = {tau_chem:.5e} s  "
+              f"(창 폭 {ref.oh_window_99:.3e} s의 {tau_chem/ref.oh_window_99:.3f}배)")
+        print(f"    총 OH 소비속도 = {total_cons:.5e} kmol/m³/s")
+        print(f"    {'순위':>4s} {'idx':>4s} {'반응식':<36s} {'기여 [kmol/m³/s]':>18s} "
+              f"{'%':>7s} {'반응형':>22s}")
+        for rank in range(5):
+            j = int(order[rank])
+            eq_str = ph.reaction(j).equation
+            rtype = ph.reaction(j).reaction_type
+            pct = -contrib[j] / total_cons * 100
+            print(f"    {rank+1:>4d} {j:>4d} {eq_str:<36s} {contrib[j]:>18.5e} "
+                  f"{pct:>7.2f} {rtype:>22s}")
+            rows.append({"eval_point": label, "t_s": f"{t_eval:.8e}",
+                         "T_K": f"{ph.T:.4f}", "X_OH": f"{ph.X[i_oh]:.8e}",
+                         "rank": rank + 1, "reaction_index": j,
+                         "equation": eq_str, "reaction_type": rtype,
+                         "contribution_kmol_m3_s": f"{contrib[j]:.8e}",
+                         "percent_of_OH_consumption": f"{pct:.4f}",
+                         "omega_OH_kmol_m3_s": f"{w_oh:.8e}",
+                         "c_OH_kmol_m3": f"{c_oh:.8e}",
+                         "tau_chem_OH_s": f"{tau_chem:.8e}",
+                         "oh_window_99_s": f"{ref.oh_window_99:.8e}"})
+        # 삼체/falloff 비중
+        three = sum(-contrib[j] for j in range(ph.n_reactions)
+                    if contrib[j] < 0
+                    and ("three-body" in ph.reaction(j).reaction_type
+                         or "falloff" in ph.reaction(j).reaction_type))
+        print(f"    -> 삼체(three-body) + falloff 반응의 OH 소비 기여 합 = "
+              f"{three/total_cons*100:.2f} %")
+        rows.append({"eval_point": label, "t_s": f"{t_eval:.8e}",
+                     "T_K": f"{ph.T:.4f}", "X_OH": f"{ph.X[i_oh]:.8e}",
+                     "rank": 0, "reaction_index": -1,
+                     "equation": "[SUM three-body + falloff]",
+                     "reaction_type": "aggregate",
+                     "contribution_kmol_m3_s": f"{-three:.8e}",
+                     "percent_of_OH_consumption": f"{three/total_cons*100:.4f}",
+                     "omega_OH_kmol_m3_s": f"{w_oh:.8e}",
+                     "c_OH_kmol_m3": f"{c_oh:.8e}",
+                     "tau_chem_OH_s": f"{tau_chem:.8e}",
+                     "oh_window_99_s": f"{ref.oh_window_99:.8e}"})
+
+    for r in rows:
+        r["P_atm"] = Patm
+        r["T0_K"] = T
+        r["phi"] = phi
+    return rows
+
+
+def rop_analysis_all() -> list[dict]:
+    """1 atm과 40 atm에서 각각 ROP를 본다.
+
+    삼체 반응 속도는 [M]에 비례하므로 압력이 40배면 이분자 대비 40배 유리하다.
+    **삼체가 어디선가 지배한다면 40 atm에서 드러난다.** 거기서도 미미하면
+    "삼체 재결합 지배"는 이 조건 전체에서 기각된다.
+    """
+    rows = []
+    for Patm in (1.0, 40.0):
+        rows += rop_analysis(2200.0, Patm, 1.5)
+    io.write_table(io.TABLES / "rop_OH_consumption.csv", rows,
+                   io.provenance(purpose="v3 §7.1-2 OH 소비 ROP 분석 (1 atm, 40 atm)",
+                                 condition="T=2200 K, phi=1.5, constant=V",
+                                 rtol=settings.ADOPTED_RTOL,
+                                 atol=settings.ADOPTED_ATOL,
+                                 method="contribution_j = (nu_prod - nu_react)_OH,j * net_rate_of_progress_j"))
+    return rows
+
+
+# ==========================================================================
+# §0-⑤ 재조사 — W가 오염된 지표임을 보이고, 깨끗한 척도로 다시 잰다
+# ==========================================================================
+# v3 §7.1-1의 핵심 예측 b ≈ 1 이 FAIL했고(b = 1.20/2.12/2.13),
+# ROP에서 삼체+falloff의 OH 소비 기여가 0.03~0.69%로 나와
+# "삼체 재결합 지배"는 반증됐다. v3 §7.3에 따라 재범위 지정을 하지 않고
+# §0-⑤로 돌아간다. 구현부터 의심한 결과:
+#
+#   [배제됨] 격자 해상도 — 창 안에 151~636 스텝. 교차점 선형보간을 넣어도
+#            W가 0.23~1.22%, b가 0.002 미만 변한다.
+#   [원인]   **지표 자체가 오염돼 있다.** X_OH가 피크 뒤 평형값으로 수렴하므로
+#            frac·peak 준위가 평형값보다 낮으면 창이 닫히지 않는다. 즉 창 폭은
+#            frac > 1/overshoot 일 때만 정의되고, 그 여유가 overshoot에 따라
+#            달라진다. 2200 K/φ=1.5/1 atm은 overshoot=1.052 -> 1/overshoot
+#            =0.9506 이라 frac=0.95에서 W가 52초로 발산한다(실측).
+#            따라서 W는 **완화 속도와 오버슛 진폭을 함께** 재는 양이고,
+#            "삼체냐 아니냐"를 판정할 척도가 못 된다.
+#
+# 깨끗한 척도: 피크 이후 (X_OH - X_OH_eq)의 **지수 감쇠 시간상수 τ_r**.
+# 문턱과 무관하고, 물리적 주장("라디칼 풀 완화 시간척도")과 직결된다.
+#
+# 예측 (분자 수준 차수 세기):
+#   τ_r = c_OH / |ω_OH| 형태이므로, 지배 반응이
+#     - 이분자(bimolecular): ω ∝ P², c ∝ P  ->  τ_r ∝ P⁻¹  ->  b_r = 1
+#     - 삼체(three-body)   : ω ∝ P³, c ∝ P  ->  τ_r ∝ P⁻²  ->  b_r = 2
+#   **v3 §4의 "삼체 재결합 시간척도는 [M]에 반비례하므로 정확히 ∝P⁻¹"은
+#   [M]만 세고 라디칼 상대의 농도를 빠뜨린 것이다.** 삼체면 b_r = 2다.
+
+RELAX_BAND = (0.2, 0.8)   # (X_OH - eq)/(peak - eq) 가 이 구간일 때 회귀
+
+
+def _oh_relaxation(T: float, Patm: float, phi: float):
+    """피크 이후 (X_OH - X_OH_eq)의 지수 감쇠 시간상수 τ_r 를 회귀로 구한다.
+
+    반환: (tau_r, r2, peak, x_eq, overshoot, t_mid, W99)
+    """
+    from src.mech import make_gas
+    S = settings
+    P = Patm * ATM
+    eq = make_gas(T, P, phi); eq.equilibrate("UV")
+    i_oh = eq.species_index("OH")
+    x_eq = float(eq.X[i_oh])
+
+    g = make_gas(T, P, phi)
+    r = ct.IdealGasReactor(g, energy="on", clone=True)
+    net = ct.ReactorNet([r]); net.rtol, net.atol = S.ADOPTED_RTOL, S.ADOPTED_ATOL
+    ts, ohs = [0.0], [float(r.phase.X[i_oh])]
+    oh_max, k_max, done = ohs[0], 0, False
+    while net.time < 10.0:
+        net.step()
+        ts.append(net.time); ohs.append(float(r.phase.X[i_oh]))
+        if ohs[-1] > oh_max:
+            oh_max, k_max = ohs[-1], len(ohs) - 1
+        # 피크 뒤 진폭이 10%까지 줄면 충분하다
+        elif len(ohs) - 1 > k_max and oh_max > x_eq:
+            if (ohs[-1] - x_eq) < 0.10 * (oh_max - x_eq):
+                done = True
+        if done:
+            break
+    ts_a, ohs_a = np.array(ts), np.array(ohs)
+    k = int(np.argmax(ohs_a))
+    pk = float(ohs_a[k])
+    amp = pk - x_eq
+    if amp <= 0:
+        return (float("nan"),) * 7
+    # 감쇠 구간에서 정규화 진폭이 RELAX_BAND 안인 점만 회귀
+    tail_t, tail_y = ts_a[k:], ohs_a[k:]
+    norm = (tail_y - x_eq) / amp
+    m = (norm >= RELAX_BAND[0]) & (norm <= RELAX_BAND[1]) & (norm > 0)
+    if m.sum() < 5:
+        return (float("nan"),) * 7
+    s, c = np.polyfit(tail_t[m], np.log(norm[m]), 1)
+    pred = s * tail_t[m] + c
+    ly = np.log(norm[m])
+    r2 = 1 - float(np.sum((ly - pred) ** 2)) / float(np.sum((ly - ly.mean()) ** 2))
+    tau_r = -1.0 / s
+    # 진폭이 절반으로 준 시각 (ROP 평가점)
+    after = np.nonzero(norm <= 0.5)[0]
+    t_mid = float(tail_t[after[0]]) if after.size else float("nan")
+    from src.batch import _level_window
+    W99 = _level_window(ts_a, ohs_a, 0.99 * pk)
+    return tau_r, r2, pk, x_eq, pk / x_eq, t_mid, W99
+
+
+def radical_relaxation_study() -> dict:
+    hr("§0-⑤ 재조사 — 깨끗한 척도(OH 완화 시간상수 τ_r)로 재측정")
+    print("  τ_r 정의: 피크 이후 (X_OH - X_OH_eq) 의 지수 감쇠 시간상수.")
+    print(f"  회귀 구간: 정규화 진폭 ∈ {RELAX_BAND} (문턱 무관, 잘 조건화됨)")
+    print("  예측: 이분자 지배 -> b_r = 1,  삼체 지배 -> b_r = 2")
+    print("  (v3 §4의 'b≈1' 은 [M]만 세고 라디칼 상대 농도를 빠뜨린 것)\n")
+
+    rows, fits = [], []
+    for T, phi in P_DEP_CONDITIONS:
+        print(f"  [T={T:.0f} K, φ={phi}]")
+        print(f"    {'P [atm]':>8s} {'tau_r [s]':>13s} {'R²(지수)':>9s} "
+              f"{'overshoot':>10s} {'W99 [s]':>13s} {'W99/tau_r':>10s} "
+              f"{'모델 W99 [s]':>13s} {'모델/실측':>9s}")
+        taus, Ws, Ps, ovs = [], [], [], []
+        for Patm in P_DEP_PRESSURES:
+            tau_r, r2, pk, xeq, ov, t_mid, W99 = _oh_relaxation(T, Patm, phi)
+            # 지수 모델이 예측하는 99% 창 폭 (감쇠 쪽 반쪽):
+            #   eq + amp·exp(-t/τ_r) = 0.99·peak
+            #   -> t = -τ_r · ln[(0.99·s - 1)/(s - 1)],  s = overshoot
+            arg = (0.99 * ov - 1.0) / (ov - 1.0)
+            W_model = -tau_r * np.log(arg) if 0 < arg < 1 else float("nan")
+            print(f"    {Patm:8.1f} {tau_r:13.5e} {r2:9.5f} {ov:10.4f} "
+                  f"{W99:13.5e} {W99/tau_r:10.4f} {W_model:13.5e} "
+                  f"{W99/W_model:9.3f}")
+            rows.append({"T0_K": T, "phi": phi, "P_atm": Patm,
+                         "tau_r_s": f"{tau_r:.8e}", "r2_exponential": f"{r2:.6f}",
+                         "X_OH_peak": f"{pk:.8e}", "X_OH_eq": f"{xeq:.8e}",
+                         "overshoot": f"{ov:.6f}",
+                         "one_over_overshoot": f"{1/ov:.6f}",
+                         "W99_s": f"{W99:.8e}",
+                         "W99_over_tau_r": f"{W99/tau_r:.6f}",
+                         "W99_model_s": f"{W_model:.8e}",
+                         "W99_measured_over_model": f"{W99/W_model:.6f}"})
+            taus.append(tau_r); Ws.append(W99); Ps.append(Patm); ovs.append(ov)
+
+        Ps_a = np.array(Ps)
+        s_r, r2_r = _loglog_fit(Ps_a, np.array(taus))
+        s_o, r2_o = _loglog_fit(Ps_a, np.array(ovs))
+        s_W, r2_W = _loglog_fit(Ps_a, np.array(Ws))
+        print(f"    b_r = -d(ln τ_r)/d(ln P)   = {-s_r:+.4f}  (R² = {r2_r:.6f})"
+              f"   <- 이분자 1 / 삼체 2")
+        print(f"    overshoot 지수             = {s_o:+.4f}  (R² = {r2_o:.6f})")
+        print(f"    b   = -d(ln W99)/d(ln P)   = {-s_W:+.4f}  (R² = {r2_W:.6f})"
+              f"   <- 오염된 지표")
+        print(f"    -> b - b_r = {-s_W + s_r:+.4f}  "
+              f"= 오버슛 변화가 W에 섞여 들어온 몫\n")
+        fits.append({"T0_K": T, "phi": phi,
+                     "b_r_relaxation_exponent": f"{-s_r:.6f}",
+                     "r2_tau_r": f"{r2_r:.8f}",
+                     "overshoot_exponent": f"{s_o:.6f}",
+                     "r2_overshoot": f"{r2_o:.8f}",
+                     "b_window_exponent": f"{-s_W:.6f}",
+                     "r2_window": f"{r2_W:.8f}",
+                     "b_minus_b_r": f"{-s_W + s_r:.6f}"})
+
+    io.write_table(io.TABLES / "oh_relaxation_runs.csv", rows,
+                   io.provenance(purpose="§0-⑤ 재조사 — OH 완화 시간상수 τ_r (깨끗한 척도)",
+                                 constant=CONSTANT,
+                                 definition="피크 이후 (X_OH - X_OH_eq)의 지수 감쇠 시간상수",
+                                 regression_band=str(RELAX_BAND),
+                                 rtol=settings.ADOPTED_RTOL,
+                                 atol=settings.ADOPTED_ATOL))
+    io.write_table(io.TABLES / "oh_relaxation_fits.csv", fits,
+                   io.provenance(purpose="§0-⑤ 재조사 — τ_r / overshoot / W99 의 P 스케일링",
+                                 prediction="b_r = 1 이분자 지배, b_r = 2 삼체 지배"))
+
+    br = [float(f["b_r_relaxation_exponent"]) for f in fits]
+    print(f"  b_r 요약: {['%.3f' % v for v in br]}  평균 {np.mean(br):+.4f}")
+    print(f"  이분자 예측 1.0 과의 최대 편차: "
+          f"{max(abs(v - 1.0) for v in br):.4f}")
+    print(f"  삼체   예측 2.0 과의 최대 편차: "
+          f"{max(abs(v - 2.0) for v in br):.4f}")
+    return {"fits": fits, "rows": rows, "b_r": br}
+
+
+# ==========================================================================
+# v3 §7.1-3 — 스윕 CSV 스키마 확정
+# ==========================================================================
+# v3 §7.4가 요구하는 최소 열. IgnitionResult.as_row()가 이를 전부 덮는지
+# 코드로 확인한다 (스윕을 돌린 뒤에 열이 빠진 걸 발견하면 다시 돌려야 한다).
+SWEEP_SCHEMA_REQUIRED = [
+    "T0_K", "P0_atm", "phi", "status",
+    "tau1_s", "tau2_s", "tau3_s", "tau_ratio_max_over_min",
+    "oh_window_99", "tau_window_ratio", "tau_def_flag",
+    "X_OH_peak", "X_OH_eq", "oh_overshoot",
+    "T_final_K", "max_dTdt_K_per_s", "n_steps",
+    "t_end_used_s", "n_retries", "max_Ysum_err", "wall_time_s",
+]
+
+
+def verify_sweep_schema() -> list[str]:
+    hr("v3 §7.1-3  스윕 CSV 스키마 확정")
+    probe = ignition_delay(1600.0, ATM, 1.0, constant=CONSTANT,
+                           rtol=settings.ADOPTED_RTOL, atol=settings.ADOPTED_ATOL,
+                           max_steps=settings.ADOPTED_MAX_STEPS)
+    have = list(probe.as_row().keys())
+    missing = [c for c in SWEEP_SCHEMA_REQUIRED if c not in have]
+    extra = [c for c in have if c not in SWEEP_SCHEMA_REQUIRED]
+    print(f"  IgnitionResult.as_row() 열 {len(have)}개")
+    print(f"  v3 §7.4 요구 열 {len(SWEEP_SCHEMA_REQUIRED)}개")
+    print(f"  누락: {missing if missing else '없음'}")
+    print(f"  추가로 남기는 열 ({len(extra)}개): {extra}")
+    if missing:
+        raise RuntimeError(f"스키마 누락: {missing}")
+    print("\n  status != 'ignited' 인 행도 삭제하지 않고 남긴다 (τ 열은 NaN).")
+    print("  헤더 주석에 Cantera 버전, 메커니즘 SHA-256, git commit, "
+          "채택 tolerance, max_steps를 기록한다.")
+    meta = io.provenance(purpose="스윕 스키마 확정 예시",
+                         constant=CONSTANT, rtol=settings.ADOPTED_RTOL,
+                         atol=settings.ADOPTED_ATOL,
+                         max_steps=settings.ADOPTED_MAX_STEPS)
+    print(f"\n  헤더 예시:\n  # " + "; ".join(f"{k}={v}" for k, v in meta.items()))
+    io.write_table(io.TABLES / "sweep_schema.csv",
+                   [{"column": c,
+                     "required_by_v3_7_4": c in SWEEP_SCHEMA_REQUIRED,
+                     "present": c in have} for c in have],
+                   io.provenance(purpose="v3 §7.1-3 스윕 CSV 스키마 확정",
+                                 n_columns=len(have),
+                                 n_required=len(SWEEP_SCHEMA_REQUIRED)))
+    return have
+
+
+# ==========================================================================
 # §8-6 — 전체 500 케이스 소요시간 추정
 # ==========================================================================
 def estimate_full_sweep(results: list[IgnitionResult]) -> dict:
@@ -716,6 +1192,11 @@ if __name__ == "__main__":
     if what in ("tolerance", "all"):
         tolerance_study()
         tau_extraction_and_trajectory_study()
+    if what in ("pre", "all"):
+        pressure_dependence_study()
+        rop_analysis_all()
+        radical_relaxation_study()
+        verify_sweep_schema()
     if what in ("pilot", "all"):
         rs = pilot()
         cp = corner_probe()
