@@ -1,0 +1,7 @@
+﻿# timestamp=2026-09-05T01:12:27; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=0c139ca-dirty; purpose=P2-G1-(iv) 전제 위반 탐지 — 냉시동 재계산; note=FAIL 은 버그가 아니라 다중 정상상태(쌍안정)를 잡은 것; eps=1e-03; H=100*tau; elem_err_max=2.195e-12; sumY_dev_max=3.109e-15; tau_rel_err_max=1.752e-16; dP_over_P_lit_max=1.817e-09
+tau_s,T_ss_continuation,T_ss_independent,rel_diff,status_independent,verdict
+1.00000000e+00,2223.4881,2223.4881,0.000000e+00,lit,PASS
+1.07374182e-01,2207.5008,2208.0222,2.362013e-04,lit,PASS
+9.22337204e-03,2133.5108,2131.5438,9.219948e-04,lit,PASS
+9.90352031e-04,1992.9886,1991.8914,5.504921e-04,lit,PASS
+8.50705917e-05,1747.0798,399.4621,7.713544e-01,extinguished,FAIL

@@ -1,0 +1,8 @@
+﻿# timestamp=2026-09-05T01:09:46; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=0c139ca-dirty; purpose=P2-G1 정상상태 문턱 eps 수렴 연구; T_in_K=300.0; P_atm=1.0; phi=1.0; tau_definition=mass-based: tau = m_reactor / mdot; residual=R = max(|dT/dt|*tau/T, max_{CHO}|dY_i/dt|*tau), 해석적 RHS; H_horizon=100*tau; pressure_coeff=10.0; rtol=1e-10; atol=1e-18; criterion=10배 조였을 때 tau_ext 변화 < 0.5%, 가장 느슨한 값 채택
+eps,H,tau_ext_s,tau_bracket_lit_s,tau_bracket_non_s,bracket_rel_width,n_bisect,change_vs_prev_pct,n_lit,n_extinguished,n_indeterminate,n_integrator_failure,indet_lo_s,indet_hi_s,chain_restarts,wall_time_s
+1e-03,100.0,7.87183989e-05,7.87205432e-05,7.87162547e-05,5.447692e-05,12,nan,47,9,0,0,nan,nan,0,33.64
+1e-04,100.0,7.88901240e-05,7.88922730e-05,7.88879752e-05,5.447692e-05,12,0.218151,48,8,0,0,nan,nan,0,37.78
+1e-05,100.0,7.89073172e-05,7.89094666e-05,7.89051678e-05,5.447692e-05,12,0.021794,48,8,0,0,nan,nan,0,37.51
+1e-06,100.0,7.89073172e-05,7.89094666e-05,7.89051678e-05,5.447692e-05,12,0.000000,48,8,0,0,nan,nan,0,39.19
+1e-07,100.0,7.89116160e-05,7.89137655e-05,7.89094666e-05,5.447692e-05,12,0.005448,49,6,1,0,7.89094666e-05,7.89094666e-05,0,36.40
+1e-08,100.0,7.89116160e-05,7.89137655e-05,7.89094666e-05,5.447692e-05,12,0.000000,49,6,1,0,7.89094666e-05,7.89094666e-05,0,37.91
