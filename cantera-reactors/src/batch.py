@@ -516,6 +516,7 @@ def ignition_delay(
     mech: str = "gri30.yaml",
     stop_factor: float = 5.0,
     multipliers: dict[int, float] | None = None,
+    x_oh_eq_override: float | None = None,
 ) -> IgnitionResult:
     """점화 지연을 세 정의로 동시에 계산한다.
 
@@ -547,6 +548,14 @@ def ignition_delay(
     res.T_eq_K = float(eq.T)
     res.thermo_extrap_flag = bool(eq.T > THERMO_TMAX_MAJOR)
     res.X_OH_eq = float(eq.X[eq.species_index("OH")])
+
+    # `equilibrate` 는 **열역학적 완전 평형**이다. 반응 경로를 막으면
+    # (multiplier = 0) kinetic 계의 점근값은 그 평형이 아니라 **구속평형**이
+    # 되므로, X_OH(t) 는 X_OH_eq 로 수렴하지 않는다. 그 상태에서 τ_r 을
+    # (X_OH − X_OH_eq) 의 지수 감쇠로 정의하면 회귀가 성립하지 않는다.
+    # 그런 경우 호출자가 실측 점근값을 넘긴다.
+    if x_oh_eq_override is not None:
+        res.X_OH_eq = float(x_oh_eq_override)
 
     t_try = t_max
     for attempt in range(max_retries + 1):

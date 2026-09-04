@@ -83,13 +83,20 @@ class SensitivityPoint:
 
 
 def measure_tau_r(T: float, P: float, phi: float, constant: str = "V",
-                  multipliers: dict[int, float] | None = None
+                  multipliers: dict[int, float] | None = None,
+                  x_oh_eq: float | None = None
                   ) -> tuple[float, float, str]:
-    """τ_r 과 지수회귀 R² 를 잰다. 전제(iv) 위반은 status로 신고한다."""
+    """τ_r 과 지수회귀 R² 를 잰다. 전제(iv) 위반은 status로 신고한다.
+
+    `x_oh_eq`: 반응 경로를 막아 kinetic 점근값이 열역학 평형과 다를 때
+    (예: N 화학 전면 차단) 실측 점근값을 넘긴다. 넘기지 않으면
+    `equilibrate` 값을 쓴다.
+    """
     S = settings
     r = ignition_delay(T, P, phi, constant=constant,
                        rtol=S.ADOPTED_RTOL, atol=S.ADOPTED_ATOL,
-                       max_steps=S.ADOPTED_MAX_STEPS, multipliers=multipliers)
+                       max_steps=S.ADOPTED_MAX_STEPS, multipliers=multipliers,
+                       x_oh_eq_override=x_oh_eq)
     if r.status != STATUS_IGNITED:
         return float("nan"), float("nan"), f"not_ignited:{r.status}"
     if r.tau_r_status != "ok" or not np.isfinite(r.tau_r):
@@ -114,15 +121,18 @@ def _merge(base: dict[int, float] | None, extra: dict[int, float]
 
 
 def logsens(T: float, P: float, phi: float, j: int, delta: float,
-            constant: str = "V", base: dict[int, float] | None = None
-            ) -> tuple[float, str]:
+            constant: str = "V", base: dict[int, float] | None = None,
+            x_oh_eq: float | None = None) -> tuple[float, str]:
     """중심차분 S_j = [ln τ_r((1+δ)k) − ln τ_r((1−δ)k)] / [ln(1+δ) − ln(1−δ)].
 
     `base`가 주어지면 그 상태를 기저로 삼아 그 위에서 감도를 잰다
     (v6 §3의 결정 실험: Zeldovich 억제 기저에서 재스캔).
+    `x_oh_eq`: 구속평형 점근값 (경로 차단 기저에서 필요).
     """
-    hi, _, s1 = measure_tau_r(T, P, phi, constant, _merge(base, {j: 1.0 + delta}))
-    lo, _, s2 = measure_tau_r(T, P, phi, constant, _merge(base, {j: 1.0 - delta}))
+    hi, _, s1 = measure_tau_r(T, P, phi, constant,
+                              _merge(base, {j: 1.0 + delta}), x_oh_eq)
+    lo, _, s2 = measure_tau_r(T, P, phi, constant,
+                              _merge(base, {j: 1.0 - delta}), x_oh_eq)
     if not (np.isfinite(hi) and np.isfinite(lo)):
         return float("nan"), f"{s1}|{s2}"
     S = (np.log(hi) - np.log(lo)) / (np.log(1 + delta) - np.log(1 - delta))
@@ -132,7 +142,8 @@ def logsens(T: float, P: float, phi: float, j: int, delta: float,
 
 def global_scaling_check(T: float, P: float, phi: float, delta: float,
                          n_reactions: int, constant: str = "V",
-                         base: dict[int, float] | None = None
+                         base: dict[int, float] | None = None,
+                         x_oh_eq: float | None = None
                          ) -> tuple[float, str]:
     """전 반응 동시 스케일. 이론상 d ln τ_r / d ln λ = Σ_j S_j = −1.
 
@@ -141,8 +152,8 @@ def global_scaling_check(T: float, P: float, phi: float, delta: float,
     """
     up = _merge(base, {j: 1.0 + delta for j in range(n_reactions)})
     dn = _merge(base, {j: 1.0 - delta for j in range(n_reactions)})
-    hi, _, s1 = measure_tau_r(T, P, phi, constant, up)
-    lo, _, s2 = measure_tau_r(T, P, phi, constant, dn)
+    hi, _, s1 = measure_tau_r(T, P, phi, constant, up, x_oh_eq)
+    lo, _, s2 = measure_tau_r(T, P, phi, constant, dn, x_oh_eq)
     if not (np.isfinite(hi) and np.isfinite(lo)):
         return float("nan"), f"{s1}|{s2}"
     S = (np.log(hi) - np.log(lo)) / (np.log(1 + delta) - np.log(1 - delta))

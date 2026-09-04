@@ -1,0 +1,4 @@
+﻿# timestamp=2026-09-04T20:34:06; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=2021633-dirty; purpose=v7 §4 부속 — N-off 기저에서 OH 오버슛 존재 여부; note=조건 A의 tau_r NaN 이 수치 실패가 아니라 현상 부재임을 확인; constant=V
+condition,T0_K,phi,P_atm,base,X_OH_inf_constrained,X_OH_peak,amplitude,overshoot_ratio,n_points_in_band,tau_r_s,fit_status,T_inf_K,asymptote_drift
+A_1atm,2200.0,1.5,1.0,N-bearing x0,2.85083130e-02,2.85083130e-02,7.07663095e-14,1.00000000,1,nan,insufficient_decay,3121.8517,4.625e-15
+C_40atm,2200.0,0.5,40.0,N-bearing x0,2.08639105e-02,2.09056604e-02,4.17499126e-05,1.00200106,47,2.98907116e-08,ok,3182.5272,2.328e-15
