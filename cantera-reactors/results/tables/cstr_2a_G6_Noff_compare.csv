@@ -1,0 +1,4 @@
+﻿# timestamp=2026-09-05T13:18:12; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=b8ca236-dirty; purpose=v11 §4 소염 근방 full vs N-off; n_reactions_blocked=107; tau_ext_s=7.89062425e-05; hypothesis_A=열적 (NO 흡열 제거); hypothesis_B=라디칼 결합
+delta_over_tau_ext,tau_s,T_ss_full,N_off_T_ss,dT_K,X_H_full,N_off_X_H,ratio_X_H,X_OH_full,N_off_X_OH,ratio_X_OH,X_NO_full
+0.0500,8.28515546e-05,1738.9140,1735.8158,-3.0982,7.10623259e-03,7.04009433e-03,0.990693,4.84872147e-03,4.80014464e-03,0.989982,2.15509583e-05
+0.2000,9.46874910e-05,1768.6772,1766.5261,-2.1511,8.04681986e-03,8.10238777e-03,1.006906,5.67064712e-03,5.68602200e-03,1.002711,2.76325366e-05

@@ -1,0 +1,5 @@
+﻿# timestamp=2026-09-05T13:17:20; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=b8ca236-dirty; purpose=P2-G4‴ (iv) 지평 독립성 검사; H_base=100*tau; H_doubled=200*tau; criterion=T_ss 변화 < 0.05%
+delta_over_tau_ext,T_ss_H,T_ss_H_doubled,rel_diff,verdict
+1.000000e-03,1712.9910,1712.9910,1.745464e-13,PASS
+1.668101e-03,1714.2297,1714.2297,1.144542e-12,PASS
+2.782559e-03,1715.8284,1715.8284,5.168100e-15,PASS

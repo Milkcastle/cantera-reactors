@@ -63,8 +63,71 @@ STATUS_FAIL = "integrator_failure"
 #
 # 바닥값: R 이 eps 의 1/100 아래로 내려가면 지평 안의 표류가 무시할 수준이므로
 # 성장 여부를 물을 필요가 없다.
+# 성장 검사는 **회귀 기울기**로 한다 (v11 §7.2 반영의 최종 형태).
+#
+#   ln R 을 t in [0.5, 1.0]*t_end 에서 선형회귀해 기울기 g 를 얻고,
+#   후반부 전체에 걸친 예상 성장 exp(g * t_end/2) < GROWTH_TOL 을 요구한다.
+#
+# 왜 비율도 혼합 형태도 아닌 회귀인가 — 실패한 세 시도의 기록:
+#   1) v10 원문 `R(H) < 1.5*R(H/2)` — 순수 비율. 분모가 잡음 바닥의 우연한
+#      저점이면 성장비가 2115.6 까지 뛴다 (실측, tau=1 s).
+#   2) `+ 0.01*eps` 혼합 형태 — atol 을 **하류 문턱에서 유도**한 것이라
+#      v11 §7.2 가 금지한다. 실제로 eps=1e-6 에서 바닥(1e-8)이 R 의 잡음
+#      바닥(5e-7)보다 두 자리 아래여서 다시 오작동했다.
+#   3) `+ 3*sigma_MAD(끝 창)` — MAD 는 **산포**를 재는데 후기 R 은 매끄럽게
+#      표류해 MAD ~ 0 이 된다. atol 이 붕괴해 (1)의 순수 비율로 되돌아갔고,
+#      tau_ext 가 7.89e-05 -> 5.07e-03 으로 **64배 틀렸다** (실측).
+#   4) 후반부 ln R 회귀 기울기 — 척도 불변이지만 exp(g*t_end/2) 로 증폭되어
+#      평탄역의 미세 표류에도 터진다. tau_ext 가 1.34e-01 로 틀렸다 (실측).
+#
+# **채택 (5)**: 창 중앙값 비 + **측정된 평탄역 수준**을 atol 로.
+#
+#     growth_ok  <=>  R_endw < GROWTH_TOL * R_mid + R_plateau
+#     R_mid  = median R over t in [0.4, 0.6]*t_end
+#     R_endw = median R over t in [0.9, 1.0]*t_end
+#     R_plateau = median R over t in [0.5, 1.0]*t_end        <- 측정된 바닥 수준
+#
+# 실측 근거 (수렴한 lit 케이스의 후반부 R):
+#   tau=1e+00 : min 3.62e-12, 중앙 2.42e-07, max 9.70e-07 (max/min = 2.7e5)
+#               창 중앙값 비 1.000
+#   tau=1e-01 : 창 중앙값 비 **1.999**  <- 문턱 1.5 를 넘어 marginal 오분류
+#   tau=1e-03 : 창 중앙값 비 1.1e-05
+# 즉 **창 중앙값 비는 안정적이지만 평탄역에서 2배까지 흔들린다.** 산포
+# (max/min 2.7e5)를 감안하면 비 하나로는 부족하고, 평탄역 수준을 절대 바닥으로
+# 더해야 한다. R_plateau 는 R 자신에서 측정한 양이지 eps 에서 유도한 것이 아니다
+# (v11 §7.2 준수).
+#
+# GROWTH_ATOL_K = 3 의 근거: 수렴한 케이스에서 **창 중앙값끼리도 최대 2.0배**
+# 변동함이 실측됐고(tau=1e-1), R_endw/R_plateau 도 1.33배까지 벌어졌다
+# (tau=4.72e-3, 실측). 3배면 그 변동을 덮으면서, 진짜 성장(자릿수 규모)은
+# 여전히 잡는다.
 GROWTH_TOL = 1.5
-GROWTH_ATOL_FRAC = 0.01
+GROWTH_ATOL_K = 3.0
+
+# **성장 검사는 게이트에서 뗀다 — diagnostic 으로 강등한다** (규율 ⑦(c)).
+#
+# 다섯 가지 형태를 시도했고 전부 실패했다:
+#   (1) 순수 비율 1.5*R(H/2)            -> 성장비 2115.6 오분류
+#   (2) + 0.01*eps (하류 문턱 유도)      -> v11 §7.2 금지, eps=1e-6 에서 오작동
+#   (3) + 3*sigma_MAD(끝 창)            -> MAD~0, tau_ext 7.89e-5 -> 5.07e-3 (64배)
+#   (4) 후반부 ln R 회귀 기울기          -> exp 증폭, tau_ext -> 1.34e-1 (1700배)
+#   (5) + 3*R_plateau(측정 바닥)         -> tau_ext -> 2.60e-4 (3.3배)
+#
+# 근본 원인: 수렴한 상태에서 R 의 후반부 평탄역이 **max/min = 2.7e5** 로 퍼져
+# 있고(실측), 그 위의 어떤 통계도 2배 규모로 흔들린다(창 중앙값 비 실측 1.999).
+# eps=1e-4 수준에서 "느린 성장"과 "평탄역 요동"을 구별할 해상도가 없다.
+#
+# **그리고 이 검사에는 남은 소비처가 없다.** v10 §2 가 도입한 이유는
+# "tau_ign 이 MIN_SPAN 에 의존하는 숫자가 되는 것"을 막기 위함이었는데,
+# v11 §6 이 점화 검출을 **T_ss 불연속 도약**으로 바꿔 그 필요를 없앴다.
+# 하강 스윕(tau_ext)에는 MIN_SPAN 으로 충분하며, 성장 검사는 거짓 marginal 만
+# 만들어 tau_ext 를 3.3~1700배 오염시킨다.
+#
+# 따라서 R_mid / R_endw / R_growth_ratio / R_noise 는 **계속 계산해 CSV 에
+# 기록**하되 lit 판정에는 쓰지 않는다. 규율 ⑥-(v)(하류 정합성)와 ⑦(c)
+# (도구 한계를 정밀도 상한으로 명시하고 더 짜내지 않는다)의 적용이다.
+# **이것은 v10 §5.1 로부터의 이탈이므로 REPORT 에 근거와 함께 명시한다.**
+GROWTH_CHECK_IS_GATE = False
 
 EXT_DT = 100.0          # T < T_in + 100 K 이면 붕괴로 본다
 
@@ -126,7 +189,8 @@ class CSTRState:
     P_ss: float = float("nan")
     R_final: float = float("nan")          # 무차원 잔차 (T + C/H/O), R(H)
     R_mid: float = float("nan")            # R(H/2) — 성장 검사용
-    R_growth_ratio: float = float("nan")   # R(H) / R(H/2)
+    R_growth_ratio: float = float("nan")   # median R(끝) / median R(중간)
+    R_noise: float = float("nan")          # 후반부 R 평탄역 수준 (측정된 절대 바닥)
     lambda_slow: float = float("nan")      # 후기 지수 감쇠율 (P2-G4")
     lambda_fit_r2: float = float("nan")
     lambda_fit_window: str = ""
@@ -427,17 +491,23 @@ def solve_cstr(T_in: float, P: float, phi: float, tau: float,
     #   실측(eps=1e-6, tau=1 s): 단일 시점 R_mid=2.29e-10, R_end=4.85e-7 ->
     #   성장비 2116 으로 marginal 오분류. 둘 다 적분기 잡음이다.
     # 중앙값 창: 중간 = t in [0.4, 0.6]*t_end, 끝 = t in [0.9, 1.0]*t_end.
-    R_mid = R_endw = float("nan")
+    R_mid = R_endw = R_noise = float("nan")
+    growth = float("nan")          # 후반부 전체에 걸친 예상 성장 exp(g*t_end/2)
     if t_arr.size >= 10:
-        te = t_arr[-1]
-        m_mid = (t_arr >= 0.4 * te) & (t_arr <= 0.6 * te)
-        m_end = t_arr >= 0.9 * te
+        te_ = t_arr[-1]
+        m_mid = (t_arr >= 0.4 * te_) & (t_arr <= 0.6 * te_)
+        m_end = t_arr >= 0.9 * te_
         if m_mid.any():
             R_mid = float(np.median(R_arr[m_mid]))
         if m_end.any():
             R_endw = float(np.median(R_arr[m_end]))
-    growth = (R_endw / R_mid) if (np.isfinite(R_mid) and R_mid > 0
-                                  and np.isfinite(R_endw)) else float("nan")
+            R_noise = 1.4826 * float(np.median(np.abs(R_arr[m_end] - R_endw)))
+        # 평탄역 수준 (측정된 절대 바닥). eps 에서 유도하지 않는다.
+        m_h = t_arr >= 0.5 * te_
+        if m_h.any():
+            R_noise = float(np.median(R_arr[m_h]))
+        if np.isfinite(R_mid) and R_mid > 0 and np.isfinite(R_endw):
+            growth = R_endw / R_mid
 
     # 진동 검출 (v10 §4)
     osc, per, amp = _detect_oscillation(t_arr, T_arr, float(ph.T))
@@ -451,8 +521,10 @@ def solve_cstr(T_in: float, P: float, phi: float, tau: float,
         hot = bool(ph.T >= T_in + EXT_DT)
         long_enough = net.time >= MIN_SPAN_TAU * tau
         # 혼합 형태 성장 검사 (위 GROWTH_ATOL_FRAC 참조)
-        growth_ok = (not np.isfinite(growth)
-                     or R_endw < GROWTH_TOL * R_mid + GROWTH_ATOL_FRAC * eps)
+        atol_g = GROWTH_ATOL_K * R_noise if np.isfinite(R_noise) else 0.0
+        growth_ok = (not GROWTH_CHECK_IS_GATE
+                     or not np.isfinite(growth)
+                     or R_endw < GROWTH_TOL * R_mid + atol_g)
         converged = (np.isfinite(R_end) and R_end < eps and long_enough
                      and growth_ok)
         if converged:
@@ -463,7 +535,7 @@ def solve_cstr(T_in: float, P: float, phi: float, tau: float,
             res.status = STATUS_MARGINAL
             res.message += (f" | R<eps 이나 median R(끝)={R_endw:.3e} >= "
                             f"{GROWTH_TOL}*median R(중간)={GROWTH_TOL*R_mid:.3e}"
-                            f" + {GROWTH_ATOL_FRAC*eps:.3e} (한계 안정 의심)")
+                            f" + {GROWTH_ATOL_K}*R_plateau={atol_g:.3e} (한계 안정 의심)")
         else:
             res.status = STATUS_INDET
 
@@ -474,6 +546,7 @@ def solve_cstr(T_in: float, P: float, phi: float, tau: float,
     res.R_final = R_end
     res.R_mid = R_mid
     res.R_growth_ratio = growth
+    res.R_noise = R_noise
     res.T_ss = float(ph.T)
     res.P_ss = float(ph.P)
     res.X = np.array(ph.X)

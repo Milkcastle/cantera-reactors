@@ -4,6 +4,7 @@
     python run_phase2.py eps      # v8 §8-1: P2-G1 ε 수렴 연구 (+ 방어 검사, basin 탐침)
     python run_phase2.py pilot    # v9 §8-2: 파일럿 5케이스 + 소요시간 추정
     python run_phase2.py 2a       # v10 §6-2: 2A 본계산
+    python run_phase2.py v11      # v11 §8-1..4: P2-G4‴, P2-D6, N-off 비교
 
 **§8-1 범위를 넘어가지 않는다.** 채택 ε 가 이후 전부를 좌우하므로
 여기서 한 번 보고하고 승인을 받는다.
@@ -904,6 +905,292 @@ def _row2a(s: C.CSTRState, eps: float, H: float, branch: str) -> dict:
     return r
 
 
+# ==========================================================================
+# v11 §2 — 접선분기 지수를 두 독립 관측량에서 잰다 (P2-G4" 대체)
+# ==========================================================================
+# 규율 ⑦ (v11 §1 이 채운 것을 그대로 옮긴다)
+#  (a) 결정 연결: **없음.** 어떤 게이트에도 입력되지 않는다. v1 §1 물음 5
+#      (다중 정상상태)의 **이해 수준 산출물**이다.
+#  (b) 사이클 상한: **1.** §2 의 두 측정을 수행하고, 실패하면 FAIL 로 기록하고
+#      종결한다. steady_jacobian 기반 새 도구는 착수하지 않는다.
+#  (c) 도구 한계: 섭동 기반 완화율 측정은 Δ <= 3e-3 에서 분리선을 넘어 사용
+#      불가함이 실측됐다 (v10 §2 진단). 이 한계를 파생 결론에 명시한다.
+#
+# P2-G4‴ 규율 ⑥
+#  (i)   실패 모드: p 가 범위 밖, 회귀가 멱법칙을 따르지 않음, 또는 4파라미터
+#        회귀의 tau_ext 가 이분법 값과 불일치
+#  (ii)  독립성: T_ss(연속 관측량)와 tau_ext(이진 결과 이분법)는 **서로 다른
+#        절차**로 얻어진다. tau_ext 는 T_ss 값을 전혀 쓰지 않는다
+#  (iii) 구별력: saddle-node p=0.5 / transcritical p=1 / cusp p=1/3.
+#        세 예측이 명확히 갈린다
+#  (iv)  전제: 쓰는 T_ss 가 지평에 독립일 것. 접선분기점 근방은 임계 감속으로
+#        미수렴일 수 있다. **위반 탐지 = 가장 가까운 3점에서 H 를 2배로 늘렸을 때
+#        T_ss 변화 < 0.05%.** 위반 시 그 점 제외하고 사유 기록
+#  (v)   하류 정합성: 세 가설 간 간격이 0.5 이므로 ±0.15 면 충분. T_ss 의
+#        정밀도(P2-G1 에서 0.03% 수준)로 뒷받침된다
+
+G4C_P_RANGE = (0.35, 0.65)
+G4C_R2_MIN = 0.98
+G4C_H_TOL = 5e-4          # (iv) 지평 독립성: T_ss 변화 < 0.05%
+D6_DELTAS = (1.0, 0.3, 0.1, 0.03, 0.01)
+
+
+def _chain_through(T_in: float, phi: float, targets: list[float], ratio: float,
+                   eps: float, H: float, tau_start: float = TAU_START_2A,
+                   **kw) -> dict[float, C.CSTRState]:
+    """**한 번의 continuation** 으로 내림차순 target 들을 모두 지나간다.
+
+    target 마다 tau_start 에서 새로 체인을 만들면 45 solve x N 이 든다.
+    한 체인이 지나가게 하면 45 + N 이면 된다.
+    """
+    out: dict[float, C.CSTRState] = {}
+    tgt = sorted(targets, reverse=True)
+    init, tau, k = None, tau_start, 0
+    while k < len(tgt):
+        nxt = tau * ratio
+        if nxt <= tgt[k]:
+            nxt = tgt[k]
+        s = C.solve_cstr(T_in, P, phi, nxt, init_TPY=init, eps=eps, H=H,
+                         branch="v11-chain", **kw)
+        if s.status == C.STATUS_LIT:
+            init = (s.T_ss, s.P_ss, s.Y)
+        if abs(nxt - tgt[k]) / tgt[k] < 1e-9:
+            out[tgt[k]] = s
+            k += 1
+        if s.status != C.STATUS_LIT:
+            break
+        tau = nxt
+    return out
+
+
+def run_v11() -> dict:
+    from scipy.optimize import curve_fit
+    eps, H = settings.ADOPTED_EPS, settings.ADOPTED_H
+    hr("v11 §2 — 접선분기 지수 (P2-G4‴ 주 / P2-D6 부)")
+    print("  규율 ⑦: (a) 결정 연결 없음 — 이해 수준 산출물. (b) 상한 1 사이클.")
+    print("          (c) 섭동 기반 완화율은 Δ <= 3e-3 에서 분리선을 넘어 사용 불가(실측).\n")
+
+    print("  tau_ext 를 현재 코드로 다시 구한다 (v11 §7.2 §5-5 개정 반영 후).")
+    r0 = C.find_tau_ext(T_IN_2A, P, PHI, eps, H=H, tol_rel=5e-5,
+                        tau_start=TAU_START_2A)
+    te = r0.tau_ext
+    print(f"    tau_ext = {te:.6e} s  (브래킷 폭 {r0.rel_width*100:.4f}%)")
+    print(f"    2A 값 7.890624e-05 s 대비 {abs(te-7.890624e-05)/7.890624e-05*100:.4f}%\n")
+
+    # ---------------- P2-G4‴ ------------------------------------------------
+    hr("P2-G4‴ — 분기 형상 지수  T_ss = T_f + A*Delta^p")
+    print("  접선분기의 **정의적 서명**은 정상해 자체의 모양이다.")
+    print("  정규형 dx/dt = mu - x^2 의 고정점이 x* = sqrt(mu) 이므로 p = 0.5.")
+    deltas = np.logspace(-3, -1, 10)
+    taus = [te * (1.0 + d) for d in deltas]
+    got = _chain_through(T_IN_2A, PHI, taus, 0.8, eps, H)
+    print(f"\n    {'Delta':>10s} {'tau [s]':>13s} {'status':>13s} {'T_ss [K]':>10s}")
+    D, Tss, rows = [], [], []
+    for d, tt in zip(deltas, taus):
+        s = got.get(tt)
+        if s is None:
+            print(f"    {d:10.3e} {tt:13.6e} {'(미도달)':>13s}")
+            continue
+        print(f"    {d:10.3e} {tt:13.6e} {s.status:>13s} {s.T_ss:10.3f}")
+        if s.status == C.STATUS_LIT:
+            D.append(d); Tss.append(s.T_ss)
+        rows.append({"delta_over_tau_ext": f"{d:.6e}", "tau_s": f"{tt:.8e}",
+                     "status": s.status, "T_ss": f"{s.T_ss:.4f}",
+                     "R_final": f"{s.R_final:.6e}"})
+    D, Tss = np.array(D), np.array(Tss)
+
+    # (iv) 지평 독립성 — 가장 가까운 3점에서 H 2배
+    print(f"\n  [(iv) 위반 탐지] 가장 가까운 3점에서 H 를 2배({2*H:.0f}*tau)로:")
+    print(f"    {'Delta':>10s} {'T_ss(H)':>10s} {'T_ss(2H)':>10s} {'상대차':>10s} {'판정':>6s}")
+    keep = np.ones(len(D), dtype=bool)
+    hrows = []
+    order = np.argsort(D)
+    for i in order[:3]:
+        tt = te * (1.0 + D[i])
+        got2 = _chain_through(T_IN_2A, PHI, [tt], 0.8, eps, 2 * H)
+        s2 = got2.get(tt)
+        if s2 is None or s2.status != C.STATUS_LIT:
+            keep[i] = False
+            print(f"    {D[i]:10.3e} {Tss[i]:10.3f} {'(non-lit)':>10s} "
+                  f"{'-':>10s} {'제외':>6s}")
+            continue
+        dd = abs(s2.T_ss - Tss[i]) / Tss[i]
+        ok = dd < G4C_H_TOL
+        keep[i] = ok
+        print(f"    {D[i]:10.3e} {Tss[i]:10.3f} {s2.T_ss:10.3f} {dd:10.3e} "
+              f"{'PASS' if ok else '제외':>6s}")
+        hrows.append({"delta_over_tau_ext": f"{D[i]:.6e}",
+                      "T_ss_H": f"{Tss[i]:.4f}", "T_ss_H_doubled": f"{s2.T_ss:.4f}",
+                      "rel_diff": f"{dd:.6e}", "verdict": "PASS" if ok else "EXCLUDED"})
+    Du, Tu = D[keep], Tss[keep]
+    print(f"    -> 사용 {len(Du)}/{len(D)} 점")
+
+    def f3(x, Tf, A, p):
+        return Tf + A * x ** p
+    p_exp = r2 = float("nan")
+    g4c = False
+    if len(Du) >= 5:
+        try:
+            po, _ = curve_fit(f3, Du, Tu, p0=[Tu.min() - 50, 100.0, 0.5],
+                              maxfev=200000)
+            Tf, A, p_exp = po
+            res_ = Tu - f3(Du, *po)
+            r2 = 1 - float(np.sum(res_ ** 2)) / float(np.sum((Tu - Tu.mean()) ** 2))
+            g4c = (G4C_P_RANGE[0] <= p_exp <= G4C_P_RANGE[1]) and r2 > G4C_R2_MIN
+            print(f"\n  3파라미터 회귀: T_f = {Tf:.3f} K, A = {A:.4f}, "
+                  f"**p = {p_exp:.4f}**, R2 = {r2:.6f}")
+            print(f"  [P2-G4‴] p in [0.35, 0.65] 이고 R2 > 0.98 -> "
+                  f"{'PASS' if g4c else 'FAIL'}")
+            print(f"  구별력: saddle-node 0.5 / transcritical 1 / cusp 0.333")
+        except Exception as e:                                 # noqa: BLE001
+            print(f"\n  회귀 실패: {type(e).__name__}: {e}")
+    else:
+        print(f"\n  사용 가능 점 {len(Du)}개 -> FAIL")
+
+    # 4파라미터 교차검증 (diagnostic)
+    te4 = float("nan")
+    if len(Du) >= 6:
+        tt_abs = te * (1.0 + Du)
+
+        def f4(x, Tf, A, p, tex):
+            return Tf + A * np.maximum((x - tex) / tex, 1e-12) ** p
+        try:
+            po4, _ = curve_fit(f4, tt_abs, Tu,
+                               p0=[Tu.min() - 50, 100.0, 0.5, te], maxfev=400000)
+            te4 = po4[3]
+            d4 = abs(te4 - te) / te
+            print(f"\n  [교차검증] tau_ext 를 4번째 자유 파라미터로:")
+            print(f"    회귀 tau_ext = {te4:.6e} s vs 이분법 {te:.6e} s -> "
+                  f"상대차 {d4*100:.4f}% ({'0.1% 이내 일치' if d4 < 1e-3 else '불일치'})")
+            print(f"    (회귀 p = {po4[2]:.4f})")
+        except Exception as e:                                 # noqa: BLE001
+            print(f"\n  [교차검증] 4파라미터 회귀 실패: {type(e).__name__}")
+
+    io.write_table(io.TABLES / "cstr_2a_G4c_shape.csv", rows,
+                   io.provenance(purpose="P2-G4‴ 분기 형상 지수 (T_ss vs Delta)",
+                                 tau_ext_s=f"{te:.8e}",
+                                 p_exponent=f"{p_exp:.6f}", fit_r2=f"{r2:.6f}",
+                                 tau_ext_from_4param=f"{te4:.8e}",
+                                 model="T_ss = T_f + A*Delta^p"))
+    if hrows:
+        io.write_table(io.TABLES / "cstr_2a_G4c_horizon.csv", hrows,
+                       io.provenance(purpose="P2-G4‴ (iv) 지평 독립성 검사",
+                                     H_base=f"{H:.0f}*tau", H_doubled=f"{2*H:.0f}*tau",
+                                     criterion="T_ss 변화 < 0.05%"))
+
+    # ---------------- P2-D6 -------------------------------------------------
+    hr("P2-D6 — 임계 섭동 크기 지수 delta_crit ~ Delta^0.5 (diagnostic)")
+    print("  접선분기에서 안정/불안정 고정점 거리가 2*sqrt(mu) 이므로,")
+    print("  소염을 유발하는 최소 온도 섭동이 Delta^0.5 로 줄어야 한다.")
+    print("  (iv) 전제: 섭동이 단일 방향(T)이므로 delta_crit 은 분리선까지의")
+    print("       **T 방향 거리**다. 진짜 거리보다 크게 측정되지만 비례관계는 유지된다.\n")
+    base_states = _chain_through(T_IN_2A, PHI,
+                                 [te * (1 + d) for d in D6_DELTAS], 0.8, eps, H)
+    print(f"    {'Delta':>10s} {'tau [s]':>13s} {'T_ss':>10s} {'delta_crit':>12s} "
+          f"{'이분':>5s}")
+    d6rows, xs, ys = [], [], []
+    for d in D6_DELTAS:
+        tt = te * (1 + d)
+        base = base_states.get(tt)
+        if base is None or base.status != C.STATUS_LIT:
+            print(f"    {d:10.3e} {tt:13.6e}   (non-lit)")
+            continue
+        lo, hi, n = 1e-5, 0.5, 0        # lo: 복귀, hi: 소염
+        while (hi - lo) / hi > 0.02 and n < 12:
+            mid = float(np.sqrt(lo * hi))
+            sp = C.solve_cstr(T_IN_2A, P, PHI, tt,
+                              init_TPY=(base.T_ss * (1 - mid), base.P_ss, base.Y),
+                              eps=eps, H=H, branch="v11-D6")
+            n += 1
+            if sp.status == C.STATUS_LIT:
+                lo = mid
+            else:
+                hi = mid
+        dcrit = float(np.sqrt(lo * hi))
+        print(f"    {d:10.3e} {tt:13.6e} {base.T_ss:10.3f} {dcrit:12.5e} {n:5d}")
+        d6rows.append({"delta_over_tau_ext": f"{d:.6e}", "tau_s": f"{tt:.8e}",
+                       "T_ss": f"{base.T_ss:.4f}", "delta_crit": f"{dcrit:.8e}",
+                       "n_bisect": n})
+        xs.append(d); ys.append(dcrit)
+    if len(xs) >= 4:
+        lx, ly = np.log(np.array(xs)), np.log(np.array(ys))
+        sl, ic = np.polyfit(lx, ly, 1)
+        pr = sl * lx + ic
+        r2d = 1 - float(np.sum((ly - pr) ** 2)) / float(np.sum((ly - ly.mean()) ** 2))
+        print(f"\n  log delta_crit vs log Delta -> 기울기 = {sl:.4f}, "
+              f"R2 = {r2d:.5f}  (예상 0.5)")
+        print(f"  P2-G4‴ 의 p = {p_exp:.4f} 와 **완전히 독립인 관측량**에서 나온 값이다.")
+    else:
+        sl = r2d = float("nan")
+        print(f"\n  사용 가능 점 {len(xs)}개 — 회귀 불가")
+    if d6rows:
+        io.write_table(io.TABLES / "cstr_2a_D6_delta_crit.csv", d6rows,
+                       io.provenance(purpose="P2-D6 임계 섭동 크기 지수",
+                                     slope=f"{sl:.6f}", fit_r2=f"{r2d:.6f}",
+                                     expected=0.5, tau_ext_s=f"{te:.8e}",
+                                     note="단일 방향(T) 섭동이므로 분리선까지의 T 방향 거리다"))
+
+    # ---------------- v11 §4 — P2-G6 부속 진단 --------------------------------
+    hr("v11 §4 — 소염 근방 full vs N-off (P2-G6 의 1.38% 는 왜인가)")
+    print("  가설 A (열적): NO 흡열이 사라져 N-off 가 더 뜨겁고 더 견딘다")
+    print("     서명 = T_ss(N-off) - T_ss(full) > 0 이고 dT_NO 규모(수 K)와 정합")
+    print("  가설 B (라디칼 결합): N 반응이 H/O/OH 풀에 직접 참여")
+    print("     서명 = T_ss 차이는 미미한데 라디칼 몰분율 차이가 그보다 크다\n")
+    gas = ct.Solution("gri30.yaml")
+    ns = {sp for sp in gas.species_names
+          if gas.species(sp).composition.get("N", 0) > 0}
+    NJ = [j for j in range(gas.n_reactions)
+          if (set(gas.reaction(j).reactants) | set(gas.reaction(j).products)) & ns]
+    noff = {j: 0.0 for j in NJ}
+    tg = [te * (1 + d) for d in (0.01, 0.05, 0.20)]
+    gf = _chain_through(T_IN_2A, PHI, tg, 0.8, eps, H)
+    gn = _chain_through(T_IN_2A, PHI, tg, 0.8, eps, H, multipliers=noff)
+    print(f"    {'Delta':>7s} {'T_ss full':>10s} {'T_ss N-off':>11s} {'dT [K]':>8s} "
+          f"{'X_H full':>11s} {'X_H N-off':>11s} {'비':>7s} "
+          f"{'X_OH 비':>8s} {'X_NO full':>11s}")
+    g6rows = []
+    for d, tt in zip((0.01, 0.05, 0.20), tg):
+        a, b = gf.get(tt), gn.get(tt)
+        if a is None or b is None or a.status != C.STATUS_LIT or b.status != C.STATUS_LIT:
+            print(f"    {d:7.3f}  (non-lit: full={a.status if a else '-'}, "
+                  f"N-off={b.status if b else '-'})")
+            continue
+        dT = b.T_ss - a.T_ss
+        rH = b.x("H") / a.x("H")
+        rOH = b.x("OH") / a.x("OH")
+        print(f"    {d:7.3f} {a.T_ss:10.3f} {b.T_ss:11.3f} {dT:+8.3f} "
+              f"{a.x('H'):11.4e} {b.x('H'):11.4e} {rH:7.4f} {rOH:8.4f} "
+              f"{a.x('NO'):11.4e}")
+        g6rows.append({"delta_over_tau_ext": f"{d:.4f}", "tau_s": f"{tt:.8e}",
+                       "T_ss_full": f"{a.T_ss:.4f}", "N_off_T_ss": f"{b.T_ss:.4f}",
+                       "dT_K": f"{dT:.4f}",
+                       "X_H_full": f"{a.x('H'):.8e}", "N_off_X_H": f"{b.x('H'):.8e}",
+                       "ratio_X_H": f"{rH:.6f}",
+                       "X_OH_full": f"{a.x('OH'):.8e}", "N_off_X_OH": f"{b.x('OH'):.8e}",
+                       "ratio_X_OH": f"{rOH:.6f}",
+                       "X_NO_full": f"{a.x('NO'):.8e}"})
+    if g6rows:
+        dTs = [abs(float(x["dT_K"])) for x in g6rows]
+        rHs = [abs(float(x["ratio_X_H"]) - 1) * 100 for x in g6rows]
+        print(f"\n    |dT| 최대 {max(dTs):.3f} K,  X_H 변화 최대 {max(rHs):.3f}%")
+        print(f"    dT_NO(tau=1 s) = -4.864 K 와 비교하면 "
+              f"{'같은 규모 -> 가설 A (열적)' if max(dTs) > 1.0 else '훨씬 작다'}")
+        io.write_table(io.TABLES / "cstr_2a_G6_Noff_compare.csv", g6rows,
+                       io.provenance(purpose="v11 §4 소염 근방 full vs N-off",
+                                     n_reactions_blocked=len(NJ),
+                                     tau_ext_s=f"{te:.8e}",
+                                     hypothesis_A="열적 (NO 흡열 제거)",
+                                     hypothesis_B="라디칼 결합"))
+
+    hr("v11 §2/§4 요약")
+    print(f"  P2-G4‴  p = {p_exp:.4f}, R2 = {r2:.6f}  -> "
+          f"{'PASS' if g4c else 'FAIL'}")
+    print(f"  P2-D6   기울기 = {sl:.4f} (예상 0.5)  [diagnostic]")
+    print(f"  tau_ext = {te:.6e} s")
+    return {"p": p_exp, "r2": r2, "gate": g4c, "d6_slope": sl,
+            "tau_ext": te, "tau_ext_4param": te4}
+
+
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else "eps"
     t0 = time.perf_counter()
@@ -911,6 +1198,8 @@ if __name__ == "__main__":
         pilot()
     if what == "2a":
         run_2a()
+    if what == "v11":
+        run_v11()
     if what == "eps":
         r = eps_convergence_study()
         if r["adopted"]:
