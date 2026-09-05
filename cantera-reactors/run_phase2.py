@@ -5,6 +5,7 @@
     python run_phase2.py pilot    # v9 §8-2: 파일럿 5케이스 + 소요시간 추정
     python run_phase2.py 2a       # v10 §6-2: 2A 본계산
     python run_phase2.py v11      # v11 §8-1..4: P2-G4‴, P2-D6, N-off 비교
+    python run_phase2.py v12      # v12 §8-1..3: NO 감작 표적실험, P2-G10, 2B
 
 **§8-1 범위를 넘어가지 않는다.** 채택 ε 가 이후 전부를 좌우하므로
 여기서 한 번 보고하고 승인을 받는다.
@@ -1191,6 +1192,853 @@ def run_v11() -> dict:
             "tau_ext": te, "tau_ext_4param": te4}
 
 
+
+
+# ==========================================================================
+# v12 §5 — NO 감작(NO-sensitized oxidation) 표적 실험
+# ==========================================================================
+# 규율 ⑦ (v12 §5 가 지정한 것을 그대로 옮긴다)
+#  (a) 결정 연결: Phase 4 의 희박 조건 설계. NO 되먹임이 **명명된 경로**인지
+#      확인되면 Phase 4 의 "NOx 는 수동 추적자" 가정이 어디서 깨지는지 특정된다.
+#  (b) 사이클 상한: **1.** 2반응 차단으로 재현되지 않으면 "N 화학의 약한 라디칼
+#      결합(1% 규모), 경로 미특정" 으로 기록하고 종결한다.
+#  (c) 도구 한계: 소염 판정이 이진이라 판별력은 높지만 크기가 1% 규모이므로
+#      **정량 배분은 하지 않는다.**
+#
+# 규율 ⑥
+#  (i)   실패 모드: 2반응 차단이 107반응 차단과 전혀 다른 결과 -> 경로가 아니다
+#  (ii)  독립성: multiplier(입력)와 status/T_ss(출력)는 대수적으로 독립
+#  (iii) 구별력: **감작이면** 2반응만 차단해도 Delta=0.01 소염이 재현되거나
+#        T_ss 가 3 K 규모로 하락. **아니면** 거의 영향 없다. 두 예측이 갈린다
+#  (iv)  전제: 2반응 차단이 NO 자체의 생성/소멸 수지를 크게 바꾸지 않을 것.
+#        위반 탐지 = 차단 전후 X_NO 를 함께 보고한다
+#  (v)   하류 정합성: Phase 4 희박 한계 논의에 "경로 특정 여부"로 들어간다.
+#        이진 판별이면 충분하므로 정량 배분은 필요 없다 — (c) 와 정합
+#
+# **정량 예측 (v12 §7.6: 서명에는 크기 예측을 함께 쓴다)**
+#   107반응 전면 차단: Delta=0.05 에서 dT = -3.098 K, Delta=0.01 에서
+#   lit -> extinguished. 감작이 원인이면 2반응 차단이 그 **절반 이상**
+#   (|dT| >= 1.5 K) 을 재현하거나 Delta=0.01 소염을 재현해야 한다.
+NO_SENS_MIN_DT = 1.5
+TAU_EXT_2A = 7.890624e-05      # 2A 본계산 (T_in=300 K, phi=1, 1 atm)
+
+
+def _find_no_sens_reactions(gas: ct.Solution) -> list[int]:
+    """NO 감작 2반응을 반응물/생성물 **집합**으로 찾는다 (문자열 순서 의존 금지).
+
+        NO + HO2 <=> NO2 + OH
+        NO2 + H  <=> NO + OH
+    합치면 HO2 + H -> 2 OH 이고 **NO 는 소모되지 않는다.** NO 가 촉매로서
+    비교적 비활성인 종결 라디칼 HO2 를 반응성 있는 OH 로 되돌린다.
+    """
+    want = [({"NO", "HO2"}, {"NO2", "OH"}), ({"NO2", "H"}, {"NO", "OH"})]
+    out = []
+    for j in range(gas.n_reactions):
+        rr = set(gas.reaction(j).reactants)
+        pp = set(gas.reaction(j).products)
+        for a, b in want:
+            if (rr == a and pp == b) or (rr == b and pp == a):
+                out.append(j)
+                break
+    return out
+
+
+def no_sensitization_probe(tau_ext: float = TAU_EXT_2A) -> dict:
+    eps, H = settings.ADOPTED_EPS, settings.ADOPTED_H
+    hr("v12 §5 — NO 감작 표적 실험 (2반응만 차단)")
+    gas = ct.Solution("gri30.yaml")
+    J2 = _find_no_sens_reactions(gas)
+    print("  NO 감작 경로 (인덱스와 반응식을 눈으로 확인할 것):")
+    for j in J2:
+        print(f"    [{j:3d}] {gas.reaction(j).equation}")
+    print("  합: HO2 + H -> 2 OH.  NO 는 소모되지 않는다 (촉매).")
+    ns = {s for s in gas.species_names
+          if gas.species(s).composition.get("N", 0) > 0}
+    JN = [j for j in range(gas.n_reactions)
+          if (set(gas.reaction(j).reactants) | set(gas.reaction(j).products)) & ns]
+    print(f"  비교군: N 포함 전면 차단 {len(JN)} 반응 (v11 §4 와 동일)")
+    print(f"\n  정량 예측: 감작이 원인이면 2반응만으로 |dT| >= {NO_SENS_MIN_DT} K")
+    print("  또는 Delta=0.01 소염이 재현돼야 한다.\n")
+
+    cases = [("full", None),
+             ("NO-sens 2반응 차단", {j: 0.0 for j in J2}),
+             ("N 전면 차단(107)", {j: 0.0 for j in JN})]
+    rows = []
+    print(f"    {'Delta':>7s} {'case':>20s} {'status':>14s} {'T_ss [K]':>10s} "
+          f"{'dT vs full':>11s} {'X_NO':>11s} {'X_OH':>11s} {'X_HO2':>11s}")
+    base = {}
+    for d in (0.01, 0.05):
+        tt = tau_ext * (1.0 + d)
+        for name, mult in cases:
+            kw = {"multipliers": mult} if mult else {}
+            got = _chain_through(T_IN_2A, PHI, [tt], 0.8, eps, H, **kw)
+            s = got.get(tt)
+            if s is None:
+                print(f"    {d:7.3f} {name:>20s}   (체인 미도달)")
+                continue
+            if name == "full":
+                base[d] = s
+                dT = 0.0
+            else:
+                dT = s.T_ss - base[d].T_ss if d in base else float("nan")
+            lit = s.status == C.STATUS_LIT
+            xno = s.x("NO") if lit else float("nan")
+            xoh = s.x("OH") if lit else float("nan")
+            xh2 = s.x("HO2") if lit else float("nan")
+            print(f"    {d:7.3f} {name:>20s} {s.status:>14s} {s.T_ss:10.3f} "
+                  f"{dT:+11.3f} {xno:11.4e} {xoh:11.4e} {xh2:11.4e}")
+            rows.append({"delta_over_tau_ext": f"{d:.4f}", "tau_s": f"{tt:.8e}",
+                         "case": name,
+                         "n_blocked": 0 if mult is None else len(mult),
+                         "no_sens_ablation_status": s.status,
+                         "no_sens_ablation_T_ss": f"{s.T_ss:.4f}",
+                         "dT_vs_full_K": f"{dT:.4f}",
+                         "X_NO": f"{xno:.8e}", "X_OH": f"{xoh:.8e}",
+                         "X_HO2": f"{xh2:.8e}"})
+
+    def get(d, name):
+        m = [r for r in rows
+             if abs(float(r["delta_over_tau_ext"]) - d) < 1e-9 and r["case"] == name]
+        return m[0] if m else None
+
+    r2b, rNb = get(0.05, "NO-sens 2반응 차단"), get(0.05, "N 전면 차단(107)")
+    r2a, rNa = get(0.01, "NO-sens 2반응 차단"), get(0.01, "N 전면 차단(107)")
+    verdict, frac = "미특정", float("nan")
+    print()
+    if r2b and rNb:
+        d2 = abs(float(r2b["dT_vs_full_K"]))
+        dN = abs(float(rNb["dT_vs_full_K"]))
+        frac = d2 / dN if dN > 0 else float("nan")
+        print(f"  Delta=0.05: 2반응 dT = {float(r2b['dT_vs_full_K']):+.3f} K, "
+              f"107반응 dT = {float(rNb['dT_vs_full_K']):+.3f} K "
+              f"-> 재현율 {frac*100:.1f}%")
+    sNa = rNa["no_sens_ablation_status"] if rNa else "-"
+    s2a = r2a["no_sens_ablation_status"] if r2a else "-"
+    ext_repro = (sNa not in ("-", C.STATUS_LIT)) and (s2a not in ("-", C.STATUS_LIT))
+    print(f"  Delta=0.01 소염: 107반응 {sNa}, 2반응 {s2a} "
+          f"-> {'재현' if ext_repro else '미재현'}")
+    big = (r2b is not None
+           and abs(float(r2b["dT_vs_full_K"])) >= NO_SENS_MIN_DT)
+    if big or ext_repro:
+        verdict = "NO 감작 경로로 특정됨"
+    else:
+        verdict = ("N 화학의 약한 라디칼 결합(1% 규모), 경로 미특정 "
+                   "— 규율 ⑦(b) 상한 1 사이클로 종결")
+    print(f"\n  **판정: {verdict}**")
+    if verdict.startswith("N 화학"):
+        print("  추격하지 않는다. 남은 후보는 기록만 한다: N + O2, NNH 경로,")
+        print("  HNO 계열(HNO + H -> H2 + NO 등)의 라디칼 재분배.")
+    io.write_table(io.TABLES / "cstr_no_sensitization.csv", rows,
+                   io.provenance(
+                       purpose="v12 §5 NO 감작 표적 실험 (2반응만 차단)",
+                       reactions=" ; ".join(
+                           f"[{j}] {gas.reaction(j).equation}" for j in J2),
+                       n_N_reactions=len(JN),
+                       tau_ext_s=f"{tau_ext:.8e}",
+                       reproduction_fraction=f"{frac:.4f}",
+                       verdict=verdict))
+    return {"rows": rows, "verdict": verdict, "J2": J2, "frac": frac}
+
+
+# ==========================================================================
+# v12 §7.1 — P2-G10 (신설 gate): 분기 전 구간의 지평 독립성
+# ==========================================================================
+# 성장 검사(대리 지표)를 뗀 자리에 **직접 측정**을 넣는다 (v12 §3).
+# 성장 검사는 점 단위로 작동했고 P2-G5a 는 tau_ign 하나에만 작동하므로,
+# 분기점에서 먼 곳의 조기 수렴은 어느 쪽도 덮지 못한다. P2-G10 이 덮는다.
+#
+# 규율 ⑥
+#  (i)   실패 모드: 어떤 점에서 H 를 2배로 늘리면 T_ss 가 이동한다
+#        -> 그 점은 지평 안에 정상상태에 도달하지 못했다 (조기 수렴)
+#  (ii)  독립성: 지평 H(입력)와 T_ss(출력)는 대수적으로 독립
+#  (iii) 구별력: "H=100 이 충분" vs "조기 수렴" 을 구별한다. 후자면 T_ss 가 이동
+#  (iv)  전제: 두 계산이 같은 continuation 경로를 따를 것.
+#        위반 탐지 = P2-G8b(경로 독립성)가 2A 에서 이미 통과했다
+#  (v)   하류 정합성: T_ss 는 P2-G4‴(지수 회귀)과 P2-G9(평형 대비 간격)에 쓰인다.
+#        1e-6 이면 p 회귀(R2=0.999999)와 간격(516 K)에 두 자리 이상 여유가 있다
+#
+# **정량 예측 (v12 §7.6)**: 수렴한 lit 상태는 v11 §1 의 지평 배증 검사에서
+# 상대차 1e-15..1e-12 를 보였다. 1e-6 은 그보다 여섯 자리 느슨하므로,
+# FAIL 이 뜨면 그것은 잡음이 아니라 실제 조기 수렴이다.
+G10_TOL = 1e-6
+
+
+def _g10_compare(label: str, taus, gA: dict, gB: dict, H: float) -> dict:
+    print(f"\n  [{label}]  H = {H:.0f}*tau vs {2*H:.0f}*tau, "
+          f"기준 |dT_ss|/T_ss < {G10_TOL:.0e}")
+    print(f"    {'tau [s]':>13s} {'T_ss(H)':>11s} {'T_ss(2H)':>11s} "
+          f"{'상대차':>11s} {'status':>13s} {'판정':>6s}")
+    ok_all, rows = True, []
+    for tt in taus:
+        a, b = gA.get(tt), gB.get(tt)
+        if a is None or b is None:
+            ok_all = False
+            print(f"    {tt:13.5e}   (체인 미도달)")
+            continue
+        d = abs(b.T_ss - a.T_ss) / a.T_ss
+        same = a.status == b.status
+        ok = (d < G10_TOL) and same
+        ok_all &= ok
+        print(f"    {tt:13.5e} {a.T_ss:11.4f} {b.T_ss:11.4f} {d:11.3e} "
+              f"{a.status:>13s} {'PASS' if ok else 'FAIL':>6s}")
+        rows.append({"branch": label, "tau_s": f"{tt:.8e}",
+                     "status_H": a.status, "status_2H": b.status,
+                     "T_ss_H": f"{a.T_ss:.5f}", "T_ss_2H": f"{b.T_ss:.5f}",
+                     "rel_diff": f"{d:.6e}",
+                     "verdict": "PASS" if ok else "FAIL"})
+    print(f"    -> [{label}] {'PASS' if ok_all else 'FAIL'}")
+    return {"pass": ok_all, "rows": rows}
+
+
+# ==========================================================================
+# 2B — T_in = 1000 K 양방향 스윕 (v10 §5.2 + v11 §6 + v12 §6, §7.1)
+# ==========================================================================
+T_IN_2B = 1000.0
+TAU_2B_LO = 1e-6
+TAU_2B_HI = 10.0
+RATIO_2B = 1.25
+# v11 §6: 점화는 **온도 문턱이 아니라 T_ss 불연속 도약**으로 검출한다.
+# 온도 문턱은 접선분기점에서 dT/dtau -> inf 이므로 위치가 불안정하다(v3 §6-1).
+JUMP_MIN_K = 300.0
+G5A_H_LIST = (100.0, 200.0, 400.0, 800.0)
+G5A_TOL = 0.005          # v12 §7: tau_ign 변화 < 0.5%
+G5_RATIO_MIN = 100.0     # P2-G5: tau_ign / tau_ext > 100
+IGN_BISECT_TOL = 1e-4    # P2-G5a 의 0.5% 를 재려면 브래킷이 훨씬 좁아야 한다
+_UPOK = (C.STATUS_LIT, C.STATUS_COLD)
+
+
+def _chain_up_through(T_in: float, phi: float, targets: list[float],
+                      ratio: float, eps: float, H: float,
+                      tau_start: float = TAU_2B_LO,
+                      init=None, **kw) -> dict[float, C.CSTRState]:
+    """**한 번의 상승 continuation** 으로 오름차순 target 들을 모두 지나간다.
+
+    시작 IC 는 미반응 입구 상태 (냉분기). lit / cold_steady 둘 다 이어받는다.
+    """
+    out: dict[float, C.CSTRState] = {}
+    tgt = sorted(targets)
+    init = _cold_ic(T_in, phi) if init is None else init
+    tau, k = tau_start, 0
+    while k < len(tgt):
+        nxt = tau * ratio
+        if nxt >= tgt[k]:
+            nxt = tgt[k]
+        s = C.solve_cstr(T_in, P, phi, nxt, init_TPY=init, eps=eps, H=H,
+                         branch="v12-up", **kw)
+        if s.status in _UPOK:
+            init = (s.T_ss, s.P_ss, s.Y)
+        if abs(nxt - tgt[k]) / tgt[k] < 1e-9:
+            out[tgt[k]] = s
+            k += 1
+        if s.status not in _UPOK:
+            break
+        tau = nxt
+    return out
+
+
+def up_sweep_2b(eps: float, H: float, verbose: bool = True) -> dict:
+    """냉분기 상승 스윕. **인접 스텝 dT_ss 를 전부 기록한다** (v12 §6.4).
+
+    참 불연속(도약이 한 스텝에 집중)과 cusp 형 완만한 상승(여러 스텝에 분산)을
+    구별하기 위한 것이다.
+    """
+    hr("2B-상승 — 냉분기 continuation (IC = 미반응 입구 상태 1000 K, phi=1, 1 atm)")
+    print(f"  tau: {TAU_2B_LO:.0e} -> {TAU_2B_HI:.0e} s, 로그 스텝비 {RATIO_2B}")
+    print(f"  점화 검출: 인접 T_ss 도약 >= {JUMP_MIN_K:.0f} K (v11 §6)")
+    print(f"\n    {'tau [s]':>12s} {'status':>14s} {'T_ss [K]':>10s} "
+          f"{'dT_ss_step':>11s} {'jump':>5s} {'R_end':>10s} {'t/tau':>8s} "
+          f"{'X_NO':>11s} {'s':>6s}")
+    init = _cold_ic(T_IN_2B, PHI)
+    tau = TAU_2B_LO
+    rows, states = [], []
+    prev_T, prev_tau = float("nan"), float("nan")
+    br_lo = br_hi = float("nan")
+    init_lo = None
+    T_cold_lo = float("nan")
+    after = -1
+    while tau <= TAU_2B_HI * (1 + 1e-9):
+        s = C.solve_cstr(T_IN_2B, P, PHI, tau, init_TPY=init, eps=eps, H=H,
+                         branch="2B-up")
+        dT = s.T_ss - prev_T if np.isfinite(prev_T) else float("nan")
+        jump = bool(np.isfinite(dT) and dT >= JUMP_MIN_K)
+        xno = s.x("NO")
+        if verbose:
+            print(f"    {tau:12.5e} {s.status:>14s} {s.T_ss:10.3f} "
+                  f"{dT:11.3f} {'YES' if jump else '':>5s} {s.R_final:10.3e} "
+                  f"{s.t_to_steady_over_tau:8.2f} {xno:11.4e} {s.wall_time_s:6.2f}")
+        rows.append({"branch": "2B-up", "tau_s": f"{tau:.8e}",
+                     "status": s.status, "T_ss": f"{s.T_ss:.4f}",
+                     "dT_ss_step": f"{dT:.4f}",
+                     "jump_flag": "1" if jump else "0",
+                     "R_end": f"{s.R_final:.6e}",
+                     "t_over_tau": f"{s.t_to_steady_over_tau:.4f}",
+                     "X_NO": f"{xno:.8e}", "n_steps": str(s.n_steps),
+                     "wall_s": f"{s.wall_time_s:.3f}", "H_over_tau": f"{H:.0f}"})
+        states.append(s)
+        if jump and np.isnan(br_lo):
+            br_lo, br_hi = prev_tau, tau
+            after = 2
+        if s.status not in _UPOK:
+            print(f"    -> {s.status} 에서 체인 종료")
+            break
+        if np.isnan(br_lo):
+            init_lo = (s.T_ss, s.P_ss, s.Y)
+            T_cold_lo = s.T_ss
+        init = (s.T_ss, s.P_ss, s.Y)
+        prev_T, prev_tau = s.T_ss, tau
+        if after > 0:
+            after -= 1
+        elif after == 0:
+            print("    -> 도약 후 2스텝 확인 완료, 상승 스윕 종료")
+            break
+        tau *= RATIO_2B
+    # v12 §6.4 — 도약의 집중도
+    dts = [float(r["dT_ss_step"]) for r in rows]
+    dts = [d for d in dts if np.isfinite(d)]
+    if len(dts) >= 2:
+        srt = sorted(dts)
+        mx, rest = srt[-1], srt[-2]
+        print(f"\n  §6.4 도약 집중도: 최대 dT_ss_step = {mx:.2f} K, "
+              f"차순위 = {rest:.2f} K -> 비 {mx/max(rest, 1e-9):.1f}")
+        print("  " + ("참 불연속 (한 스텝에 집중)" if mx > 10 * max(rest, 1e-9)
+                      else "cusp 형 완만 상승 가능성 — 주의"))
+    return {"rows": rows, "states": states, "bracket": (br_lo, br_hi),
+            "init_lo": init_lo, "T_cold_lo": T_cold_lo}
+
+
+def find_tau_ign(eps: float, H: float, br: tuple, init_lo, T_cold_lo: float,
+                 verbose: bool = True) -> dict:
+    """점화 접선분기점을 **T_ss 도약**으로 이분법한다 (온도 문턱이 아니다).
+
+    각 시행은 브래킷 하단의 **냉분기 상태**에서 이어받는다. 도약 판정은 그
+    시점의 냉분기 T_ss 대비 상대 도약이므로 절대 온도 문턱이 아니다.
+    """
+    lo, hi = br
+    init, Tc = init_lo, T_cold_lo
+    n, rows = 0, []
+    while (hi - lo) / hi > IGN_BISECT_TOL and n < 40:
+        mid = float(np.sqrt(lo * hi))
+        s = C.solve_cstr(T_IN_2B, P, PHI, mid, init_TPY=init, eps=eps, H=H,
+                         branch="2B-ign-bisect")
+        n += 1
+        ign = bool(s.T_ss - Tc >= JUMP_MIN_K)
+        if verbose:
+            print(f"    [이분 H={H:5.0f}] tau={mid:.8e} {s.status:>14s} "
+                  f"T_ss={s.T_ss:9.3f}  T_ss-T_cold={s.T_ss - Tc:+9.3f}  "
+                  f"{'점화' if ign else '냉분기'}")
+        rows.append({"H_over_tau": f"{H:.0f}", "tau_s": f"{mid:.8e}",
+                     "status": s.status, "T_ss": f"{s.T_ss:.4f}",
+                     "T_ss_minus_T_cold": f"{s.T_ss - Tc:.4f}",
+                     "ignited": "1" if ign else "0"})
+        if ign:
+            hi = mid
+        else:
+            lo = mid
+            if s.status in _UPOK:
+                init, Tc = (s.T_ss, s.P_ss, s.Y), s.T_ss
+    return {"tau_ign": float(np.sqrt(lo * hi)), "lo": lo, "hi": hi,
+            "n": n, "rel_width": (hi - lo) / hi, "rows": rows,
+            "init_cold": init, "T_cold": Tc}
+
+
+def run_v12() -> dict:
+    eps, H = settings.ADOPTED_EPS, settings.ADOPTED_H
+    out = {}
+
+    # ---- 1. v12 §5 표적 실험 ----------------------------------------------
+    out["no_sens"] = no_sensitization_probe(TAU_EXT_2A)
+
+    # ---- 2. v12 §7.1 P2-G10 (2A 점화 분기) --------------------------------
+    hr("P2-G10 (신설 gate) — 분기 전 구간 5점의 지평 배증 독립성")
+    print("  v12 §3: 성장 검사를 뗀 자리에 대리 지표가 아닌 **직접 측정**을 둔다.")
+    t2a = list(np.logspace(np.log10(TAU_EXT_2A * 1.02), np.log10(1.0), 5))
+    g10 = _g10_compare("2A 점화분기 (T_in=300 K)", t2a,
+                       _chain_through(T_IN_2A, PHI, t2a, 0.8, eps, H),
+                       _chain_through(T_IN_2A, PHI, t2a, 0.8, eps, 2 * H), H)
+    g10rows = list(g10["rows"])
+    g10_ok = g10["pass"]
+
+    # ---- 3. 2B ------------------------------------------------------------
+    up = up_sweep_2b(eps, H)
+    out["up"] = up
+    br = up["bracket"]
+    io.write_table(io.TABLES / "cstr_2b_up_sweep.csv", up["rows"],
+                   io.provenance(purpose="2B 상승 스윕 (냉분기 continuation)",
+                                 T_in_K=f"{T_IN_2B:.1f}", phi=f"{PHI:.2f}",
+                                 IC="미반응 입구 상태 (T_in, P, Y_in)",
+                                 eps=f"{eps:.0e}", H=f"{H:.0f}*tau",
+                                 ratio=f"{RATIO_2B}",
+                                 ignition_criterion=f"인접 T_ss 도약 >= {JUMP_MIN_K:.0f} K"))
+
+    # 3-1. P2-G5a — tau_ign 의 지평 수렴 연구 (v12 §7)
+    tau_ign = float("nan")
+    H_ign = H
+    g5a_ok = False
+    g5arows, ignrows = [], []
+    if np.isfinite(br[0]):
+        hr("P2-G5a — tau_ign 의 지평(H) 수렴 연구")
+        print("  규율 ⑥ (i) H 를 늘려도 tau_ign 이 계속 이동 -> 조기 수렴")
+        print("           (ii) H(입력) 와 tau_ign(출력) 은 대수적으로 독립")
+        print("           (iii) 'H=100 충분' vs '냉분기 미수렴' 을 구별한다")
+        print("           (iv) 전제: 브래킷이 H 에 무관할 것. 위반 탐지 =")
+        print("                각 H 의 이분법을 같은 브래킷에서 독립 재실행한다")
+        print("           (v) 하류: P2-G5 와 P2-G4‴b 의 Delta=(tau_ign-tau)/tau_ign")
+        print("                에 쓰인다. 최소 Delta=1e-3 이므로 0.5% 로는 부족 ->")
+        print(f"                이분법 자체는 {IGN_BISECT_TOL:.0e} 까지 좁힌다")
+        print(f"  브래킷: [{br[0]:.6e}, {br[1]:.6e}] s\n")
+        res = {}
+        for Hx in G5A_H_LIST:
+            res[Hx] = find_tau_ign(eps, Hx, br, up["init_lo"], up["T_cold_lo"])
+            ignrows += res[Hx]["rows"]
+            print(f"    H={Hx:5.0f}*tau -> tau_ign = {res[Hx]['tau_ign']:.8e} s "
+                  f"({res[Hx]['n']} 스텝)\n")
+        ref = res[G5A_H_LIST[-1]]["tau_ign"]
+        print(f"    {'H/tau':>8s} {'tau_ign [s]':>15s} {'vs 최장 H':>12s} {'판정':>6s}")
+        adopted = None
+        for Hx in G5A_H_LIST:
+            d = abs(res[Hx]["tau_ign"] - ref) / ref
+            ok = d < G5A_TOL
+            if ok and adopted is None:
+                adopted = Hx
+            print(f"    {Hx:8.0f} {res[Hx]['tau_ign']:15.8e} {d * 100:11.4f}% "
+                  f"{'PASS' if ok else 'FAIL':>6s}")
+            g5arows.append({"H_over_tau": f"{Hx:.0f}",
+                            "tau_ign_s": f"{res[Hx]['tau_ign']:.8e}",
+                            "rel_diff_vs_longest": f"{d:.6e}",
+                            "bisect_steps": str(res[Hx]["n"]),
+                            "bracket_rel_width": f"{res[Hx]['rel_width']:.3e}",
+                            "verdict": "PASS" if ok else "FAIL"})
+        g5a_ok = adopted is not None
+        H_ign = adopted if adopted else G5A_H_LIST[-1]
+        tau_ign = res[H_ign]["tau_ign"]
+        print(f"\n  채택: 기준을 만족하는 **가장 짧은** H = {H_ign:.0f}*tau, "
+              f"tau_ign = {tau_ign:.8e} s")
+        print(f"  [P2-G5a] -> {'PASS' if g5a_ok else 'FAIL'}")
+        out["g5a"] = {"tau_ign": tau_ign, "H": H_ign, "pass": g5a_ok,
+                      "res": {k: v["tau_ign"] for k, v in res.items()}}
+        io.write_table(io.TABLES / "cstr_2b_G5a_horizon.csv", g5arows,
+                       io.provenance(purpose="P2-G5a tau_ign 지평 수렴 연구",
+                                     criterion=f"최장 H 대비 <{G5A_TOL * 100:.1f}%",
+                                     adopted_H=f"{H_ign:.0f}*tau",
+                                     tau_ign_s=f"{tau_ign:.8e}",
+                                     bisect_tol=f"{IGN_BISECT_TOL:.0e}"))
+        io.write_table(io.TABLES / "cstr_2b_ign_bisect.csv", ignrows,
+                       io.provenance(purpose="tau_ign 이분법 시행 기록",
+                                     criterion=f"T_ss - T_cold >= {JUMP_MIN_K:.0f} K"))
+    else:
+        print("\n  상승 스윕에서 도약이 검출되지 않았다 -> P2-G5a / P2-G4‴b 불가")
+
+    # 3-2. tau_ext(1000 K)  (v12 §6.2)
+    hr("2B-하강 — tau_ext (T_in = 1000 K), IC = 입구 혼합물의 HP 평형")
+    ex = C.find_tau_ext(T_IN_2B, P, PHI, eps, H, tau_start=TAU_2B_HI,
+                        verbose=True)
+    te2b = ex.tau_ext
+    print(f"\n  tau_ext(1000 K) = {te2b:.8e} s "
+          f"(브래킷 [{ex.tau_non:.6e}, {ex.tau_lit:.6e}], {ex.n_bisect} 스텝)")
+    print(f"  tau_ext(300 K)  = {TAU_EXT_2A:.8e} s  [2A]")
+    if np.isfinite(te2b) and te2b > 0:
+        print(f"  비 tau_ext(300)/tau_ext(1000) = {TAU_EXT_2A / te2b:.4f}")
+    out["tau_ext_2b"] = te2b
+    io.write_table(io.TABLES / "cstr_2b_down_sweep.csv",
+                   [_row2a(s, eps, H, "2B-down") for s in ex.states],
+                   io.provenance(purpose="2B 하강 스윕 + tau_ext 이분법",
+                                 T_in_K=f"{T_IN_2B:.1f}",
+                                 IC="입구 혼합물의 HP 평형",
+                                 tau_ext_s=f"{te2b:.8e}",
+                                 tau_ext_300K_s=f"{TAU_EXT_2A:.8e}"))
+
+    # 3-3. P2-G5 — tau_ign / tau_ext > 100
+    hr("P2-G5 — 이력(hysteresis) 폭")
+    g5_ok = False
+    if np.isfinite(tau_ign) and np.isfinite(te2b) and te2b > 0:
+        rat = tau_ign / te2b
+        g5_ok = rat > G5_RATIO_MIN
+        print(f"  tau_ign = {tau_ign:.8e} s,  tau_ext = {te2b:.8e} s")
+        print(f"  tau_ign / tau_ext = {rat:.2f}  (기준 > {G5_RATIO_MIN:.0f})")
+        print(f"  [P2-G5] -> {'PASS' if g5_ok else 'FAIL'}")
+        print(f"  쌍안정 구간: tau in [{te2b:.4e}, {tau_ign:.4e}] s "
+              f"({np.log10(rat):.2f} decade)")
+        out["g5"] = {"ratio": rat, "pass": g5_ok}
+    else:
+        print("  tau_ign 또는 tau_ext 미확정 -> 판정 불가")
+
+    # 3-4. P2-G10 (2B 두 분기)
+    hr("P2-G10 (2B) — 냉분기·점화분기 각 5점")
+    if np.isfinite(tau_ign):
+        tc = list(np.logspace(np.log10(max(TAU_2B_LO, tau_ign * 1e-4)),
+                              np.log10(tau_ign * 0.98), 5))
+        r = _g10_compare("2B 냉분기 (T_in=1000 K)", tc,
+                         _chain_up_through(T_IN_2B, PHI, tc, RATIO_2B, eps, H),
+                         _chain_up_through(T_IN_2B, PHI, tc, RATIO_2B, eps, 2 * H),
+                         H)
+        g10rows += r["rows"]
+        g10_ok = g10_ok and r["pass"]
+    if np.isfinite(te2b) and te2b > 0:
+        tl = list(np.logspace(np.log10(te2b * 1.02), np.log10(TAU_2B_HI), 5))
+        r = _g10_compare("2B 점화분기 (T_in=1000 K)", tl,
+                         _chain_through(T_IN_2B, PHI, tl, 0.8, eps, H,
+                                        tau_start=TAU_2B_HI),
+                         _chain_through(T_IN_2B, PHI, tl, 0.8, eps, 2 * H,
+                                        tau_start=TAU_2B_HI), H)
+        g10rows += r["rows"]
+        g10_ok = g10_ok and r["pass"]
+    print(f"\n  [P2-G10 전체] -> {'PASS' if g10_ok else 'FAIL'}")
+    out["g10"] = {"pass": g10_ok, "rows": g10rows}
+    io.write_table(io.TABLES / "cstr_G10_horizon.csv", g10rows,
+                   io.provenance(purpose="P2-G10 분기 전 구간 지평 배증 독립성",
+                                 criterion=f"|dT_ss|/T_ss < {G10_TOL:.0e} 이고 status 동일",
+                                 H_base=f"{H:.0f}*tau", H_doubled=f"{2 * H:.0f}*tau",
+                                 verdict="PASS" if g10_ok else "FAIL"))
+
+    # 3-5. P2-G4‴b — 점화 접선분기의 형상 지수 (v12 §6.1)
+    hr("P2-G4‴b — 점화 접선분기 형상 지수  T_ss = T_f - A*(tau_ign - tau)^p")
+    g4b_ok = False
+    if np.isfinite(tau_ign):
+        print("  규율 ⑥ (i) p 가 범위 밖이거나 멱법칙 미준수, 또는 4파라미터")
+        print("            회귀의 tau_ign 이 이분법 값과 불일치")
+        print("        (ii) T_ss(연속 관측량)와 tau_ign(이진 도약 이분법)은")
+        print("             서로 다른 절차다. 이분법은 T_ss 의 값을 쓰지 않는다")
+        print("        (iii) saddle-node 0.5 / transcritical 1 / cusp 0.333")
+        print("        (iv) 전제: 냉분기 T_ss 가 지평 독립. 위반 탐지 = P2-G10")
+        print("        (v) 세 가설 간격이 0.5 이므로 +-0.15 면 충분\n")
+        from scipy.optimize import curve_fit
+        Ds = np.logspace(-3, -1, 10)
+        tg = [tau_ign * (1.0 - d) for d in Ds]
+        got = _chain_up_through(T_IN_2B, PHI, tg, RATIO_2B, eps, H_ign)
+        print(f"    {'Delta':>10s} {'tau [s]':>14s} {'status':>13s} {'T_ss [K]':>10s}")
+        Du, Tu, Xu, rows4 = [], [], [], []
+        for d, tt in zip(Ds, tg):
+            s = got.get(tt)
+            if s is None:
+                print(f"    {d:10.3e} {tt:14.6e}   (체인 미도달)")
+                continue
+            print(f"    {d:10.3e} {tt:14.6e} {s.status:>13s} {s.T_ss:10.3f}")
+            rows4.append({"Delta": f"{d:.6e}", "tau_s": f"{tt:.8e}",
+                          "status": s.status, "T_ss": f"{s.T_ss:.4f}"})
+            if s.status in _UPOK:
+                Du.append(d)
+                Tu.append(s.T_ss)
+                Xu.append(tt)
+        Du, Tu, Xu = np.array(Du), np.array(Tu), np.array(Xu)
+        p_e, r2, tign4 = float("nan"), float("nan"), float("nan")
+        if len(Du) >= 6:
+            def f3(x, Tf, A, p):
+                return Tf - A * x ** p
+            try:
+                po, _ = curve_fit(f3, Du, Tu, p0=[Tu.max() + 50, 100.0, 0.5],
+                                  maxfev=400000)
+                Tf, A, p_e = po
+                rs = Tu - f3(Du, *po)
+                r2 = 1 - float(rs @ rs) / float(((Tu - Tu.mean()) ** 2).sum())
+                g4b_ok = (G4C_P_RANGE[0] <= p_e <= G4C_P_RANGE[1]) and r2 > G4C_R2_MIN
+                print(f"\n  3파라미터 회귀: T_f = {Tf:.3f} K, A = {A:.4f}, "
+                      f"**p = {p_e:.4f}**, R2 = {r2:.6f}")
+                print(f"  [P2-G4‴b] -> {'PASS' if g4b_ok else 'FAIL'}")
+                print("  구별력: saddle-node 0.5 / transcritical 1 / cusp 0.333")
+            except Exception as e:                              # noqa: BLE001
+                print(f"\n  회귀 실패: {type(e).__name__}: {e}")
+
+            def f4(x, Tf, A, p, tig):
+                return Tf - A * np.maximum((tig - x) / tig, 1e-12) ** p
+            try:
+                po4, _ = curve_fit(f4, Xu, Tu,
+                                   p0=[Tu.max() + 50, 100.0, 0.5, tau_ign],
+                                   maxfev=400000)
+                tign4 = po4[3]
+                d4 = abs(tign4 - tau_ign) / tau_ign
+                print("\n  [교차검증] tau_ign 을 4번째 자유 파라미터로:")
+                print(f"    회귀 {tign4:.8e} s vs 이분법 {tau_ign:.8e} s "
+                      f"-> 상대차 {d4 * 100:.4f}% "
+                      f"({'0.1% 이내 일치' if d4 < 1e-3 else '불일치'})")
+                print(f"    (회귀 p = {po4[2]:.4f})")
+            except Exception as e:                              # noqa: BLE001
+                print(f"  [교차검증] 4파라미터 회귀 실패: {type(e).__name__}")
+        else:
+            print(f"\n  사용 가능 점 {len(Du)}개 -> FAIL")
+        out["g4b"] = {"p": p_e, "r2": r2, "pass": g4b_ok, "tau_ign_4param": tign4}
+        io.write_table(io.TABLES / "cstr_2b_G4cb_shape.csv", rows4,
+                       io.provenance(purpose="P2-G4‴b 점화 접선분기 형상 지수",
+                                     model="T_ss = T_f - A*(tau_ign-tau)^p",
+                                     tau_ign_s=f"{tau_ign:.8e}",
+                                     H_over_tau=f"{H_ign:.0f}",
+                                     p_exponent=f"{p_e:.6f}", fit_r2=f"{r2:.6f}",
+                                     tau_ign_from_4param=f"{tign4:.8e}"))
+
+    # 3-6. tau_basin(1000 K)  (v12 §6.3)
+    hr("tau_basin (T_in = 1000 K) — IC = 입구 혼합물의 HP 평형")
+    print("  v9 §3: tau_basin 은 **분기점이 아니라 흡인영역 경계**이고 IC 의존량이다.")
+    print("  따라서 IC 를 명시해 기록한다. 2A 와 같은 IC 로 재측정한다.")
+    tb = float("nan")
+    if np.isfinite(te2b) and te2b > 0:
+        lo, hi = te2b, min(TAU_2B_HI, 1e-2)
+        brows = []
+        for _ in range(16):
+            mid = float(np.sqrt(lo * hi))
+            s = C.solve_cstr(T_IN_2B, P, PHI, mid, init_TPY=None, eps=eps, H=H)
+            print(f"    tau={mid:.6e} ({mid / te2b:8.3f}*tau_ext) {s.status:>14s} "
+                  f"T_ss={s.T_ss:9.2f} K")
+            brows.append({"tau_s": f"{mid:.8e}", "status": s.status,
+                          "T_ss": f"{s.T_ss:.4f}",
+                          "tau_over_tau_ext": f"{mid / te2b:.6f}"})
+            if s.status == C.STATUS_LIT:
+                hi = mid
+            else:
+                lo = mid
+            if (hi - lo) / hi < 2e-3:
+                break
+        tb = float(np.sqrt(lo * hi))
+        print(f"\n  tau_basin(1000 K) = {tb:.6e} s,  "
+              f"tau_basin/tau_ext = {tb / te2b:.4f}")
+        print("  [비교] 300 K: tau_basin/tau_ext = 2.66")
+        io.write_table(io.TABLES / "cstr_2b_basin.csv", brows,
+                       io.provenance(purpose="2B 평형 IC 의 점화 basin 경계",
+                                     T_in_K=f"{T_IN_2B:.1f}",
+                                     tau_basin_IC="equilibrate('HP') from inlet mixture",
+                                     tau_ext_s=f"{te2b:.8e}",
+                                     tau_basin_s=f"{tb:.8e}",
+                                     ratio=f"{tb / te2b:.6f}",
+                                     note="분기점이 아니라 흡인영역 경계 (v9 §3)"))
+    out["tau_basin_2b"] = tb
+
+    # ---- 요약 -------------------------------------------------------------
+    hr("v12 요약")
+    print(f"  §5 NO 감작       : {out['no_sens']['verdict']}")
+    print(f"  P2-G10           : {'PASS' if g10_ok else 'FAIL'}")
+    print(f"  P2-G5a (tau_ign) : {'PASS' if g5a_ok else 'FAIL'}"
+          f"   tau_ign = {tau_ign:.6e} s (H={H_ign:.0f})")
+    print(f"  P2-G5  (이력폭)  : {'PASS' if g5_ok else 'FAIL'}")
+    print(f"  P2-G4‴b (형상 p) : {'PASS' if g4b_ok else 'FAIL'}")
+    print(f"  tau_ext(1000 K)  : {te2b:.6e} s   vs 300 K {TAU_EXT_2A:.6e} s")
+    print(f"  tau_basin(1000 K): {tb:.6e} s")
+    return out
+
+
+
+
+# ==========================================================================
+# v12b — P2-G4‴b 재실행 (규율 ⑤ 자기 의심 -> 구현 원인 교정)
+# ==========================================================================
+# **왜 다시 하는가.** 1차 실행에서 P2-G4‴b 가 p = 0.2733 로 FAIL 했다.
+# 규율 ⑤(구현을 먼저 의심)에 따라 점검표를 돌린 결과 **원인이 특정된다**:
+#
+#   P2-G5a 는 tau_ign 이 H 에 따라 이동하는지를 0.5% 기준으로 봤고,
+#   "기준을 만족하는 가장 짧은 H" 규칙에 따라 H=100 (최장 H 대비 +0.0927%)
+#   을 채택했다. 그런데 이 tau_ign 의 **유일한 하류 소비처**인 P2-G4‴b 는
+#   Delta = (tau_ign - tau)/tau_ign 을 **최소 1e-3** 까지 쓴다.
+#   tau_ign 이 9.3e-4 만큼 틀리면 Delta=1e-3 점의 **실제 Delta 는 7.4e-5**,
+#   즉 명목값의 1/13 이다. 소-Delta 끝이 압축돼 곡선이 평평해지고 p 가 작게
+#   나온다. 관측된 0.2733 < 0.5 가 정확히 그 방향이다.
+#
+#   이것은 규율 ⑥-(v)(문턱은 **가장 엄격한 하류 소비처**에서 유도한다) 를
+#   P2-G5a 에 적용하지 못한 것이다. 코드 주석에 요구사항을 써놓고도 채택
+#   규칙에는 반영하지 않았다. v10 의 elem_err_max 사건과 같은 종류의 실수다.
+#
+#   **이미 존재하는 독립 증거**: 1차 실행의 4파라미터 회귀(tau_ign 을 자유
+#   파라미터로 둠)는 **p = 0.4276** 을 줬다. tau_ign 을 풀어주면 p 가 0.5 쪽으로
+#   움직인다 — 사후에 만든 지표가 아니라 1차 실행에 이미 있던 진단이다.
+#
+# **이것은 지표 쇼핑이 아니다.** 관측량(T_ss)도 모형(T_f - A*Delta^p)도 게이트
+# 기준(p in [0.35,0.65], R2 > 0.98)도 바꾸지 않는다. 바꾸는 것은 **tau_ign 의
+# 정밀도 요구**뿐이고, 그 요구는 결과를 보기 전에 이미 코드 주석에 쓰여 있었다.
+# 1차 FAIL(p=0.2733)은 삭제하지 않고 그대로 보고한다.
+#
+# **정량 예측 (v12 §7.6) — 실행 전에 고정한다**
+#   (A) 원인이 tau_ign 정밀도라면: tau_ign 을 1e-5 까지 수렴시켰을 때
+#       3파라미터 p 가 **[0.35, 0.65] 안**(예상 ~0.5), R2 > 0.98, 그리고
+#       4파라미터 tau_ign 이 이분법 값과 **0.1% 이내** 일치한다.
+#   (B) 원인이 다른 데 있다면: p 가 0.30 근처에 머문다. 그러면 FAIL 로
+#       기록하고 **규율 ⑦(b) 상한 1 사이클로 종결한다.** 추가 시도는 없다.
+#
+# 규율 ⑦
+#  (a) 결정 연결: P2-G4‴b 는 게이트다 (v12 §6.1). 점화 접선분기가
+#      saddle-node 인지가 Phase 2 최종 보고의 다중 정상상태 구조 결론이다.
+#  (b) 사이클 상한: **1.** 위 (B) 면 FAIL 로 종결한다.
+#  (c) 도구 한계: 냉분기의 T_ss 신호 폭은 전체 1.77 K 다 (1001.2..1003.0 K).
+#      P2-G10 이 보인 T_ss 상대 재현성 1e-16..4e-9 대비 충분하지만,
+#      2A 점화분기(A = 135 K)보다 30배 작은 신호임을 명시한다.
+
+# 유도: Delta_min = 1e-3 이고 그 1% 이내로 tau_ign 오차를 묶으려면 1e-5.
+G4CB_TAU_IGN_RTOL = 1e-5
+IGN_BISECT_TOL_TIGHT = 1e-6      # 위 1e-5 를 재려면 브래킷이 그보다 좁아야 한다
+H_FOLD_LIST = (200.0, 400.0, 800.0, 1600.0)
+# 1차 실행 상승 스윕이 준 브래킷 (마지막 냉분기점 / 첫 점화점)
+BR_2B = (2.67276e-01, 3.340956e-01)
+
+
+def run_v12b() -> dict:
+    eps = settings.ADOPTED_EPS
+    from scipy.optimize import curve_fit
+
+    hr("v12b — P2-G4‴b 재실행: tau_ign 정밀도를 하류 소비처에서 유도")
+    print("  1차 결과(보존): p = 0.2733, R2 = 0.999919 -> **FAIL**")
+    print("               4파라미터 tau_ign = 2.75512874e-01 s (이분법 대비 0.1491%),")
+    print("               그때의 회귀 p = 0.4276")
+    print(f"\n  요구 정밀도 유도: Delta_min = 1e-3, 그 1% 이내를 원하므로")
+    print(f"    |d tau_ign| / tau_ign < {G4CB_TAU_IGN_RTOL:.0e}")
+    print(f"    -> 이분법 자체는 {IGN_BISECT_TOL_TIGHT:.0e} 까지 좁힌다")
+    print("  (P2-G5a 의 0.5% 기준은 이 소비처에 대해 두 자리 느슨했다)")
+    print("\n  **예측 (실행 전 고정)**")
+    print("    (A) 원인이 tau_ign 정밀도면 -> p in [0.35,0.65], R2>0.98,")
+    print("        4파라미터 tau_ign 이 이분법과 0.1% 이내")
+    print("    (B) p 가 0.30 근처에 머물면 -> FAIL 로 종결, 추가 시도 없음\n")
+
+    # ---- 1. tau_ign 의 지평 수렴 (1e-6 이분법) -----------------------------
+    hr("v12b-1 — tau_ign 재수렴 (이분법 tol 1e-6)")
+    print(f"  브래킷 (1차 상승 스윕): [{BR_2B[0]:.6e}, {BR_2B[1]:.6e}] s")
+    global IGN_BISECT_TOL
+    keep = IGN_BISECT_TOL
+    IGN_BISECT_TOL = IGN_BISECT_TOL_TIGHT
+    res, rows = {}, []
+    try:
+        for Hx in H_FOLD_LIST:
+            c0 = _chain_up_through(T_IN_2B, PHI, [BR_2B[0]], RATIO_2B, eps, Hx)
+            s0 = c0.get(BR_2B[0])
+            if s0 is None or s0.status != C.STATUS_COLD:
+                print(f"    H={Hx:6.0f}: 브래킷 하단이 냉분기가 아니다 "
+                      f"({s0.status if s0 else '미도달'}) -> 건너뜀")
+                continue
+            r = find_tau_ign(eps, Hx, BR_2B, (s0.T_ss, s0.P_ss, s0.Y), s0.T_ss,
+                             verbose=False)
+            res[Hx] = r
+            print(f"    H={Hx:6.0f}*tau -> tau_ign = {r['tau_ign']:.10e} s "
+                  f"({r['n']} 스텝, 브래킷 폭 {r['rel_width']:.2e})")
+    finally:
+        IGN_BISECT_TOL = keep
+    if len(res) < 2:
+        print("  수렴 판정 불가")
+        return {}
+    Hs = sorted(res)
+    ref = res[Hs[-1]]["tau_ign"]
+    print(f"\n    {'H/tau':>8s} {'tau_ign [s]':>18s} {'vs 최장 H':>13s} {'판정':>6s}")
+    adopted = None
+    for Hx in Hs:
+        d = abs(res[Hx]["tau_ign"] - ref) / ref
+        ok = d < G4CB_TAU_IGN_RTOL
+        if ok and adopted is None:
+            adopted = Hx
+        print(f"    {Hx:8.0f} {res[Hx]['tau_ign']:18.10e} {d:13.3e} "
+              f"{'PASS' if ok else 'FAIL':>6s}")
+        rows.append({"H_over_tau": f"{Hx:.0f}",
+                     "tau_ign_s": f"{res[Hx]['tau_ign']:.10e}",
+                     "rel_diff_vs_longest": f"{d:.6e}",
+                     "bisect_steps": str(res[Hx]["n"]),
+                     "bracket_rel_width": f"{res[Hx]['rel_width']:.3e}",
+                     "criterion": f"{G4CB_TAU_IGN_RTOL:.0e}",
+                     "verdict": "PASS" if ok else "FAIL"})
+    H_f = adopted if adopted else Hs[-1]
+    tau_ign = res[H_f]["tau_ign"]
+    print(f"\n  채택: H = {H_f:.0f}*tau,  tau_ign = {tau_ign:.10e} s")
+    print(f"  (1차 채택값 2.75924209e-01 s 대비 "
+          f"{(tau_ign/2.75924209e-01 - 1)*100:+.4f}%)")
+    io.write_table(io.TABLES / "cstr_2b_G5a_tight.csv", rows,
+                   io.provenance(
+                       purpose="v12b tau_ign 재수렴 (하류 소비처에서 유도한 정밀도)",
+                       criterion=f"최장 H 대비 <{G4CB_TAU_IGN_RTOL:.0e}",
+                       derivation="Delta_min=1e-3 의 1% 이내",
+                       bisect_tol=f"{IGN_BISECT_TOL_TIGHT:.0e}",
+                       adopted_H=f"{H_f:.0f}*tau",
+                       tau_ign_s=f"{tau_ign:.10e}",
+                       tau_ign_v12_first_pass="2.75924209e-01"))
+
+    # ---- 2. 형상 회귀 -----------------------------------------------------
+    hr("v12b-2 — P2-G4‴b 재회귀  T_ss = T_f - A*(tau_ign - tau)^p")
+    Ds = np.logspace(-3, -1, 10)
+    tg = [tau_ign * (1.0 - d) for d in Ds]
+    got = _chain_up_through(T_IN_2B, PHI, tg, RATIO_2B, eps, H_f)
+    # (iv) 전제 — 가장 가까운 3점의 지평 독립성 (P2-G10 이 닿지 못한 영역)
+    got2 = _chain_up_through(T_IN_2B, PHI, tg[:3], RATIO_2B, eps, 2 * H_f)
+    print(f"    {'Delta':>10s} {'tau [s]':>16s} {'status':>13s} {'T_ss [K]':>11s} "
+          f"{'2H 상대차':>11s}")
+    Du, Tu, Xu, rows4 = [], [], [], []
+    hviol = 0
+    for d, tt in zip(Ds, tg):
+        s = got.get(tt)
+        if s is None:
+            print(f"    {d:10.3e} {tt:16.8e}   (체인 미도달)")
+            continue
+        hd = float("nan")
+        b = got2.get(tt)
+        if b is not None:
+            hd = abs(b.T_ss - s.T_ss) / s.T_ss
+        print(f"    {d:10.3e} {tt:16.8e} {s.status:>13s} {s.T_ss:11.4f} "
+              f"{hd:11.3e}")
+        rows4.append({"Delta": f"{d:.6e}", "tau_s": f"{tt:.10e}",
+                      "status": s.status, "T_ss": f"{s.T_ss:.5f}",
+                      "T_ss_2H": f"{b.T_ss:.5f}" if b else "",
+                      "horizon_rel_diff": f"{hd:.6e}"})
+        if np.isfinite(hd) and hd >= G10_TOL:
+            hviol += 1
+            print(f"        ^ (iv) 위반: 지평 상대차 >= {G10_TOL:.0e} -> 제외")
+            continue
+        if s.status in _UPOK:
+            Du.append(d)
+            Tu.append(s.T_ss)
+            Xu.append(tt)
+    print(f"\n  (iv) 지평 독립성: 검사 3점 중 위반 {hviol}점 "
+          f"(기준 |dT_ss|/T_ss < {G10_TOL:.0e})")
+    Du, Tu, Xu = np.array(Du), np.array(Tu), np.array(Xu)
+    p_e, r2, tign4, p4 = float("nan"), float("nan"), float("nan"), float("nan")
+    g4b_ok = False
+    if len(Du) >= 6:
+        def f3(x, Tf, A, p):
+            return Tf - A * x ** p
+        try:
+            po, _ = curve_fit(f3, Du, Tu, p0=[Tu.max() + 2, 5.0, 0.5],
+                              maxfev=400000)
+            Tf, A, p_e = po
+            rs = Tu - f3(Du, *po)
+            r2 = 1 - float(rs @ rs) / float(((Tu - Tu.mean()) ** 2).sum())
+            g4b_ok = (G4C_P_RANGE[0] <= p_e <= G4C_P_RANGE[1]) and r2 > G4C_R2_MIN
+            print(f"\n  3파라미터 회귀: T_f = {Tf:.4f} K, A = {A:.4f}, "
+                  f"**p = {p_e:.4f}**, R2 = {r2:.6f}")
+            print(f"  [P2-G4‴b] p in [0.35,0.65] 이고 R2 > 0.98 -> "
+                  f"{'PASS' if g4b_ok else 'FAIL'}")
+            print("  구별력: saddle-node 0.5 / transcritical 1 / cusp 0.333")
+            print(f"  신호 폭: T_ss {Tu.min():.3f}..{Tu.max():.3f} K "
+                  f"(진폭 {Tu.max()-Tu.min():.3f} K) — ⑦(c) 도구 한계")
+        except Exception as e:                                  # noqa: BLE001
+            print(f"\n  회귀 실패: {type(e).__name__}: {e}")
+
+        def f4(x, Tf, A, p, tig):
+            return Tf - A * np.maximum((tig - x) / tig, 1e-14) ** p
+        try:
+            po4, _ = curve_fit(f4, Xu, Tu,
+                               p0=[Tu.max() + 2, 5.0, 0.5, tau_ign],
+                               maxfev=400000)
+            tign4, p4 = po4[3], po4[2]
+            d4 = abs(tign4 - tau_ign) / tau_ign
+            print(f"\n  [교차검증] tau_ign 을 4번째 자유 파라미터로:")
+            print(f"    회귀 {tign4:.10e} s vs 이분법 {tau_ign:.10e} s")
+            print(f"    -> 상대차 {d4*100:.4f}% "
+                  f"({'0.1% 이내 일치' if d4 < 1e-3 else '불일치'})")
+            print(f"    (회귀 p = {p4:.4f})")
+        except Exception as e:                                  # noqa: BLE001
+            print(f"  [교차검증] 4파라미터 회귀 실패: {type(e).__name__}")
+    else:
+        print(f"\n  사용 가능 점 {len(Du)}개 -> FAIL")
+    io.write_table(io.TABLES / "cstr_2b_G4cb_shape_tight.csv", rows4,
+                   io.provenance(purpose="v12b P2-G4‴b 재회귀 (tau_ign 1e-5 수렴)",
+                                 model="T_ss = T_f - A*(tau_ign-tau)^p",
+                                 tau_ign_s=f"{tau_ign:.10e}",
+                                 H_over_tau=f"{H_f:.0f}",
+                                 p_exponent=f"{p_e:.6f}", fit_r2=f"{r2:.6f}",
+                                 tau_ign_from_4param=f"{tign4:.10e}",
+                                 p_from_4param=f"{p4:.6f}",
+                                 first_pass_p="0.2733 (tau_ign 미수렴)",
+                                 verdict="PASS" if g4b_ok else "FAIL"))
+
+    hr("v12b 판정")
+    print(f"  1차 (tau_ign H=100, +0.093% 오차): p = 0.2733  FAIL")
+    print(f"  2차 (tau_ign H={H_f:.0f}, <1e-5)      : p = {p_e:.4f}  "
+          f"{'PASS' if g4b_ok else 'FAIL'}")
+    if g4b_ok:
+        print("  -> 예측 (A) 적중. 1차 FAIL 의 원인은 **구현(정밀도 유도 누락)**이었다.")
+    else:
+        print("  -> 예측 (B). 규율 ⑦(b) 상한 1 사이클로 종결한다.")
+    return {"tau_ign": tau_ign, "H": H_f, "p": p_e, "r2": r2,
+            "pass": g4b_ok, "tau_ign_4param": tign4}
+
+
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else "eps"
     t0 = time.perf_counter()
@@ -1200,6 +2048,10 @@ if __name__ == "__main__":
         run_2a()
     if what == "v11":
         run_v11()
+    if what == "v12":
+        run_v12()
+    if what == "v12b":
+        run_v12b()
     if what == "eps":
         r = eps_convergence_study()
         if r["adopted"]:

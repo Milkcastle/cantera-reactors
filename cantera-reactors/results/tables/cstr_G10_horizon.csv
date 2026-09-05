@@ -1,0 +1,17 @@
+﻿# timestamp=2026-09-05T20:24:18; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=b6bcbe4-dirty; purpose=P2-G10 분기 전 구간 지평 배증 독립성; criterion=|dT_ss|/T_ss < 1e-06 이고 status 동일; H_base=100*tau; H_doubled=200*tau; verdict=PASS
+branch,tau_s,status_H,status_2H,T_ss_H,T_ss_2H,rel_diff,verdict
+2A 점화분기 (T_in=300 K),8.04843648e-05,lit,lit,1727.78624,1727.78624,1.052786e-15,PASS
+2A 점화분기 (T_in=300 K),8.49735262e-04,lit,lit,1980.96800,1980.96800,1.492128e-15,PASS
+2A 점화분기 (T_in=300 K),8.97130786e-03,lit,lit,2132.59738,2132.59738,8.092321e-13,PASS
+2A 점화분기 (T_in=300 K),9.47169883e-02,lit,lit,2207.05551,2207.05551,2.508589e-11,PASS
+2A 점화분기 (T_in=300 K),1.00000000e+00,lit,lit,2223.77731,2223.77731,1.728990e-12,PASS
+2B 냉분기 (T_in=1000 K),2.75924209e-05,cold_steady,cold_steady,1000.00010,1000.00010,1.136868e-16,PASS
+2B 냉분기 (T_in=1000 K),2.74534118e-04,cold_steady,cold_steady,1000.00009,1000.00009,2.273737e-16,PASS
+2B 냉분기 (T_in=1000 K),2.73151031e-03,cold_steady,cold_steady,1000.00007,1000.00007,1.318767e-14,PASS
+2B 냉분기 (T_in=1000 K),2.71774912e-02,cold_steady,cold_steady,1000.01822,1000.01822,5.900239e-14,PASS
+2B 냉분기 (T_in=1000 K),2.70405725e-01,cold_steady,cold_steady,1002.09721,1002.09721,3.998429e-09,PASS
+2B 점화분기 (T_in=1000 K),1.91014784e-05,lit,lit,2030.16045,2030.16045,7.839852e-16,PASS
+2B 점화분기 (T_in=1000 K),5.13807259e-04,lit,lit,2367.50792,2367.50792,1.920785e-16,PASS
+2B 점화분기 (T_in=1000 K),1.38208098e-02,lit,lit,2529.27001,2529.27001,6.771039e-13,PASS
+2B 점화분기 (T_in=1000 K),3.71763497e-01,lit,lit,2540.75004,2540.75004,1.712263e-11,PASS
+2B 점화분기 (T_in=1000 K),1.00000000e+01,lit,lit,2541.13186,2541.13186,3.662253e-11,PASS

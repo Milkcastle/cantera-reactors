@@ -1,0 +1,12 @@
+﻿# timestamp=2026-09-05T20:32:07; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=b6bcbe4-dirty; purpose=v12b P2-G4‴b 재회귀 (tau_ign 1e-5 수렴); model=T_ss = T_f - A*(tau_ign-tau)^p; tau_ign_s=2.7565440583e-01; H_over_tau=1600; p_exponent=0.339879; fit_r2=0.999681; tau_ign_from_4param=2.7603348911e-01; p_from_4param=0.254126; first_pass_p=0.2733 (tau_ign 미수렴); verdict=FAIL
+Delta,tau_s,status,T_ss,T_ss_2H,horizon_rel_diff
+1.000000e-03,2.7537875142e-01,cold_steady,1002.83547,1002.83547,8.307960e-11
+1.668101e-03,2.7519458657e-01,cold_steady,1002.76361,1002.76361,1.227074e-10
+2.782559e-03,2.7488738107e-01,cold_steady,1002.67322,1002.67321,1.831570e-10
+4.641589e-03,2.7437493142e-01,cold_steady,1002.56031,,nan
+7.742637e-03,2.7352011388e-01,cold_steady,1002.42059,,nan
+1.291550e-02,2.7209419227e-01,cold_steady,1002.24978,,nan
+2.154435e-02,2.6971561169e-01,cold_steady,1002.04427,,nan
+3.593814e-02,2.6574790013e-01,cold_steady,1001.80207,,nan
+5.994843e-02,2.5912935835e-01,cold_steady,1001.52424,,nan
+1.000000e-01,2.4808896525e-01,cold_steady,1001.21674,,nan

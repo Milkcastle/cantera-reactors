@@ -1,0 +1,12 @@
+﻿# timestamp=2026-09-05T20:24:47; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=b6bcbe4-dirty; purpose=P2-G4‴b 점화 접선분기 형상 지수; model=T_ss = T_f - A*(tau_ign-tau)^p; tau_ign_s=2.75924209e-01; H_over_tau=100; p_exponent=0.273333; fit_r2=0.999919; tau_ign_from_4param=2.75512874e-01
+Delta,tau_s,status,T_ss
+1.000000e-03,2.75648285e-01,cold_steady,1002.9869
+1.668101e-03,2.75463940e-01,cold_steady,1002.8679
+2.782559e-03,2.75156434e-01,cold_steady,1002.7482
+4.641589e-03,2.74643482e-01,cold_steady,1002.6147
+7.742637e-03,2.73787828e-01,cold_steady,1002.4599
+1.291550e-02,2.72360511e-01,cold_steady,1002.2779
+2.154435e-02,2.69979602e-01,cold_steady,1002.0640
+3.593814e-02,2.66008007e-01,cold_steady,1001.8156
+5.994843e-02,2.59382987e-01,cold_steady,1001.5331
+1.000000e-01,2.48331788e-01,cold_steady,1001.2222
