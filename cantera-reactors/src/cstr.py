@@ -44,9 +44,27 @@ from .mech import DEFAULT_FUEL, DEFAULT_OXIDIZER, DEFAULT_MECH, ONE_ATM, make_ga
 
 # 상태 분류 (v8 §3.3). 이진 판정이다 — 온도 문턱으로 소염 위치를 잡지 않는다.
 STATUS_LIT = "lit"
-STATUS_EXT = "extinguished"
+STATUS_EXT = "extinguished"          # 뜨거웠다가 붕괴
+STATUS_COLD = "cold_steady"          # 뜨거운 적 없이 수렴한 냉분기
+STATUS_MARGINAL = "marginal"         # R<eps 이나 성장 중 (한계 안정 의심)
+STATUS_OSC = "oscillatory"           # 진동 정상상태 (Hopf)
 STATUS_INDET = "indeterminate"
 STATUS_FAIL = "integrator_failure"
+
+# 성장 검사 (v10 §2-(a)). 원문은 순수 비율 `R(H) < 1.5*R(H/2)` 였으나,
+# **표준 규칙 §5-5(혼합 형태)를 적용해 절대 바닥을 더한다**:
+#
+#     converged <=> R(H) < eps  AND  R(H) < GROWTH_TOL*R(H/2) + GROWTH_ATOL_FRAC*eps
+#
+# 이유(실측): T_in=300 K, tau=1 s 에서 R_mid=2.29e-10, R_end=4.85e-7 로
+# **성장비 2115.6** 이 나와 marginal 로 오분류됐다. 두 값 모두 eps=1e-4 의
+# 1/200 아래 — 적분기 잡음 바닥이다. 순수 비율은 분모가 임의로 작아질 수 있어
+# 무의미한 값을 낸다. Ar 원소 검사(v9 §1)와 **같은 패턴이 세 번째**다.
+#
+# 바닥값: R 이 eps 의 1/100 아래로 내려가면 지평 안의 표류가 무시할 수준이므로
+# 성장 여부를 물을 필요가 없다.
+GROWTH_TOL = 1.5
+GROWTH_ATOL_FRAC = 0.01
 
 EXT_DT = 100.0          # T < T_in + 100 K 이면 붕괴로 본다
 
@@ -106,7 +124,14 @@ class CSTRState:
     branch: str = ""
     T_ss: float = float("nan")
     P_ss: float = float("nan")
-    R_final: float = float("nan")          # 무차원 잔차 (T + C/H/O)
+    R_final: float = float("nan")          # 무차원 잔차 (T + C/H/O), R(H)
+    R_mid: float = float("nan")            # R(H/2) — 성장 검사용
+    R_growth_ratio: float = float("nan")   # R(H) / R(H/2)
+    lambda_slow: float = float("nan")      # 후기 지수 감쇠율 (P2-G4")
+    lambda_fit_r2: float = float("nan")
+    lambda_fit_window: str = ""
+    osc_period: float = float("nan")
+    osc_amplitude: float = float("nan")
     R_species_max_name: str = ""
     R_nox: float = float("nan")            # N 함유 종의 잔차 (별도 기록)
     nox_converged: bool = False
@@ -203,33 +228,115 @@ def build_cstr(T_in: float, P: float, phi: float, tau: float,
             "inlet_gas": inlet_gas}
 
 
+def _detect_oscillation(t: np.ndarray, T: np.ndarray, T_ref: float,
+                        tail_frac: float = 0.30, min_extrema: int = 3,
+                        amp_frac: float = 1e-3) -> tuple[bool, float, float]:
+    """진동 정상상태 검출 (v10 §4).
+
+    CSTR 은 Hopf 분기로 진동해를 가질 수 있다. 진동해는 R 이 0 으로 가지 않으면서
+    발산도 하지 않으므로 현재 분류에서는 indeterminate 로 떨어지고, 그것이
+    τ_ext 브래키팅을 오염시킬 수 있다. 단열 CSTR 에서 흔하지는 않지만 값싸다.
+
+    판정: 적분 후반 `tail_frac` 구간에서 T(t) 의 국소 극값이 `min_extrema` 개
+    이상이고 진폭이 T_ref 의 `amp_frac` 초과.  반환 (진동?, 주기, 진폭).
+    """
+    if t.size < 20:
+        return False, float("nan"), float("nan")
+    k = int(len(t) * (1.0 - tail_frac))
+    tt, TT = t[k:], T[k:]
+    if tt.size < 10:
+        return False, float("nan"), float("nan")
+    d = np.diff(TT)
+    sign_change = np.nonzero(np.diff(np.sign(d)) != 0)[0]
+    n_ext = int(sign_change.size)
+    amp = float(TT.max() - TT.min())
+    if n_ext >= min_extrema and amp > amp_frac * T_ref:
+        # 극값 간격 x2 를 주기로 본다
+        if sign_change.size >= 2:
+            period = 2.0 * float(np.mean(np.diff(tt[sign_change + 1])))
+        else:
+            period = float("nan")
+        return True, period, amp
+    return False, float("nan"), amp
+
+
+def _fit_lambda_slow(t: np.ndarray, R: np.ndarray, decades: float = 1.0
+                     ) -> tuple[float, float, str]:
+    """자연 과도의 **후기 지수 감쇠**에서 느린 고유값을 뽑는다 (v10 §3, P2-G4″).
+
+    후기에는 초기 변위와 무관하게 가장 느린 모드가 지배한다:  R(t) ~ A·exp(λ t).
+    `ln R` vs `t` 를 감쇠의 마지막 `decades` 자릿수 구간에서 선형회귀한다.
+
+    **왜 섭동이 아니라 자연 과도인가** (v10 §3): 접선분기점 정규형이
+    dx/dt = μ − x² 이므로 선형 영역 폭이 √μ ∝ √(τ−τ_ext) 로 좁아진다. 고정
+    비율 섭동은 τ_ext 근방에서 반드시 선형 영역을 벗어난다. 반면 **후기 감쇠율은
+    선형화의 성질**이지 초기 변위의 성질이 아니므로 진폭이 작아져도 변하지 않는다.
+
+    반환 (lambda_slow, r2, window_note). 감쇠 폭이 부족하면 NaN 과 사유.
+    """
+    m = np.isfinite(R) & (R > 0)
+    if m.sum() < 20:
+        return float("nan"), float("nan"), "points<20"
+    tt, RR = t[m], R[m]
+    k0 = int(np.argmax(RR))            # 최대 이후만 (감쇠 구간)
+    tt, RR = tt[k0:], RR[k0:]
+    if tt.size < 20:
+        return float("nan"), float("nan"), "decay_points<20"
+    # 적분기 잡음 바닥 위로만 회귀한다. R 은 지수적으로 감쇠하다 잡음 바닥에서
+    # 평평해지므로, 바닥 구간을 넣으면 회귀가 무의미해진다 (실측 R² ~ 0.001).
+    # 바닥 추정 = 후반 10% 의 중앙값.
+    n = tt.size
+    floor = float(np.median(RR[int(n * 0.9):])) if n >= 20 else float(RR.min())
+    floor = max(floor, RR.min())
+    usable = RR > 10.0 * floor         # 바닥의 10배 위만 사용
+    if int(usable.sum()) < 15:
+        return float("nan"), float("nan"), f"above_floor_points={int(usable.sum())}<15"
+    tt, RR = tt[usable], RR[usable]
+    span = np.log10(RR.max() / RR.min())
+    if span < decades:
+        return float("nan"), float("nan"), f"usable_span={span:.2f}dec<{decades}"
+    lo = RR.min() * 10 ** decades      # 사용 구간의 마지막 한 자릿수
+    sel = RR <= lo
+    if int(sel.sum()) < 10:
+        return float("nan"), float("nan"), "window_points<10"
+    x, y = tt[sel], np.log(RR[sel])
+    s, c = np.polyfit(x, y, 1)
+    pred = s * x + c
+    ss_tot = float(np.sum((y - y.mean()) ** 2))
+    r2 = 1.0 - float(np.sum((y - pred) ** 2)) / ss_tot if ss_tot > 0 else float("nan")
+    return float(s), float(r2), f"last {decades:.1f} decade, n={int(sel.sum())}"
+
+
 def solve_cstr(T_in: float, P: float, phi: float, tau: float,
                init_TPY: tuple[float, float, np.ndarray] | None = None,
-               eps: float = 1e-6, H: float = DEFAULT_H,
+               eps: float = 1e-4, H: float = DEFAULT_H,
                branch: str = "", volume: float = 1e-3,
                fuel: str = DEFAULT_FUEL, oxidizer: str = DEFAULT_OXIDIZER,
                mech: str = DEFAULT_MECH,
                multipliers: dict[int, float] | None = None) -> CSTRState:
-    """CSTR 을 적분해 정상상태 여부를 **이진 판정**한다 (v8 §3.3).
+    """CSTR 을 지평 H·τ 까지 적분하고 정상상태 여부를 **이진 판정**한다.
 
-    | 결과                                        | 판정            |
-    |---------------------------------------------|-----------------|
-    | 한 번 뜨거웠다가 T < T_in + 100 K 로 붕괴   | extinguished    |
-    | T 낮은 채로 R < eps (수렴한 냉분기)         | extinguished    |
-    | T 높게 유지 + R < eps                       | lit             |
-    | 지평 H·τ 안에 어느 쪽도 아님                | indeterminate   |
+    분류 (v10 §5.1):
 
-    `indeterminate` 는 제외하지 않고 기록한다. 접선분기 근방의 임계 감속은
-    버그가 아니라 물리다 (v8 §6-5).
+    | 조건                                                    | status            |
+    |---------------------------------------------------------|-------------------|
+    | 적분기 실패                                              | integrator_failure|
+    | 한 번 뜨거웠다가 T < T_in + 100 K 로 붕괴                | extinguished      |
+    | R(H) < eps AND R(H) < 1.5·R(H/2) AND T 높음              | lit               |
+    | R(H) < eps AND R(H) < 1.5·R(H/2) AND T 낮음              | cold_steady       |
+    | R(H) < eps 이나 R 이 성장 중 (한계 안정 의심)            | marginal          |
+    | 후반 구간에 진동                                          | oscillatory       |
+    | 지평 안에 어느 쪽도 아님                                  | indeterminate     |
 
-    **왜 "한 번 뜨거웠다가"가 필요한가** (파일럿에서 잡은 버그):
-    v8 §3.3 의 문구를 그대로 구현하면 `T < T_in + 100` 이 즉시 발화한다.
-    하강 스윕(뜨거운 IC)에서는 맞지만, **2B 상승 스윕은 냉분기(T = T_in)에서
-    출발하므로 첫 스텝에 무조건 extinguished 가 되어 점화를 영원히 검출하지
-    못한다.** 실측: T_in=1000 K, τ=1e-6 s, cold IC -> 1 스텝, t/τ=0.00.
-    따라서 붕괴 판정은 **T 가 한 번이라도 T_in + 100 을 넘은 뒤**에만 적용하고,
-    그렇지 않은 경우는 잔차가 수렴해야 냉분기 정상상태로 인정한다.
-    이러면 두 스윕 방향 모두에서 이진 판정이 성립한다.
+    **성장 검사가 왜 필요한가** (v10 §2): 잔차 R 은 변화율의 크기만 재고 그
+    변화가 수렴 중인지 발산 중인지는 재지 않는다. 점화 접선분기점 근방에서
+    차가운 분기는 한계 안정이라 λ → 0⁻ 이므로 **R 은 작은데 계는 천천히 점화
+    쪽으로 이동 중**일 수 있다. MIN_SPAN 만으로는 부족하다 — 접선분기점에
+    가까울수록 이동이 임의로 느려지므로 어떤 고정 MIN_SPAN 도 충분하지 않고,
+    τ_ign 이 MIN_SPAN 에 의존하는 숫자가 된다.
+
+    `indeterminate` 와 `marginal` 은 제외하지 않고 기록한다. 접선분기 근방의
+    임계 감속은 버그가 아니라 물리다 (v8 §6-5).
     """
     t0 = time.perf_counter()
     b = build_cstr(T_in, P, phi, tau, init_TPY, volume, fuel, oxidizer, mech)
@@ -244,26 +351,35 @@ def solve_cstr(T_in: float, P: float, phi: float, tau: float,
     names = list(ph.species_names)
     i_no = names.index("NO")
 
-    # 혼합물에 실제로 존재하는 원소만 추적한다 (위 ELEM_PRESENT_FLOOR 참조)
+    # 혼합물에 실제로 존재하는 원소만 추적한다 (표준 규칙 §5-5, ELEM_PRESENT_FLOOR)
     _z0 = {e: float(ph.elemental_mass_fraction(e)) for e in ph.element_names}
     el0 = {e: v for e, v in _z0.items() if v > ELEM_PRESENT_FLOOR}
     excluded = {e: v for e, v in _z0.items() if v <= ELEM_PRESENT_FLOOR}
     res_excluded = "; ".join(f"{e}(Z0={v:.2e})" for e, v in excluded.items())
+
     t_end = H * tau
     res = CSTRState(status=STATUS_INDET, T_in=T_in, P=P, phi=phi, tau=tau,
                     branch=branch, H_used=H, species_names=names)
 
     n_steps = 0
-    ever_hot = bool(ph.T >= T_in + EXT_DT)   # IC 가 이미 뜨거운가 (하강 스윕)
-    elem_err = 0.0        # 혼합 형태 여유비
-    elem_abs = 0.0        # 절대 편차
+    ever_hot = bool(ph.T >= T_in + EXT_DT)
+    elem_err = 0.0
+    elem_abs = 0.0
     sumY_dev = 0.0
-    t_steady = float("nan")
-    R = float("nan")
+    hist_t, hist_T, hist_R = [], [], []
+    collapsed = False
+
+    def _resid():
+        dT, dY = cstr_rhs(reactor, float(b["mfc"].mass_flow_rate), Y_in, h_in)
+        r_T = abs(dT) * tau / reactor.phase.T
+        r_c = np.abs(dY[icho]) * tau
+        return float(max(r_T, np.max(r_c))), r_T, r_c, dY
+
     while net.time < t_end:
         if n_steps >= settings.ADOPTED_MAX_STEPS:
             res.status = STATUS_FAIL
-            res.message = f"max_steps={settings.ADOPTED_MAX_STEPS} 도달 @ t={net.time:.4e}"
+            res.message = (f"max_steps={settings.ADOPTED_MAX_STEPS} 도달 "
+                           f"@ t={net.time:.4e} (t_end={t_end:.4e})")
             break
         try:
             net.step()
@@ -274,60 +390,96 @@ def solve_cstr(T_in: float, P: float, phi: float, tau: float,
         n_steps += 1
         ph = reactor.phase
 
-        # 건전성 (v8 §6, A4/A5) — 매 스텝
         sumY_dev = max(sumY_dev, abs(float(np.sum(ph.Y)) - 1.0))
         for e, v0 in el0.items():
             d = abs(float(ph.elemental_mass_fraction(e)) - v0)
             elem_abs = max(elem_abs, d)
-            # 표준 규칙 §5-5: |Δq| < atol + rtol·|q_ref|  -> 여유비로 환산
             elem_err = max(elem_err, d / (settings.ELEM_ATOL
                                           + settings.ELEM_RTOL * v0))
 
-        # 한 번이라도 뜨거워졌는가 (붕괴 판정의 전제)
         if ph.T >= T_in + EXT_DT:
             ever_hot = True
 
-        # 붕괴 판정 — **뜨거웠던 적이 있을 때만** (위 docstring 참조)
-        if ever_hot and ph.T < T_in + EXT_DT:
-            res.status = STATUS_EXT
-            t_steady = net.time
-            break
+        R_now, _, _, _ = _resid()
+        hist_t.append(net.time); hist_T.append(float(ph.T)); hist_R.append(R_now)
 
-        # 해석적 RHS 잔차 (§3.2) — T 기반 '수렴' 판정을 쓰지 않는다.
-        # T 는 어느 분기인지 고르는 데만 쓰고, 수렴 여부는 잔차가 정한다.
-        dT, dY = cstr_rhs(reactor, float(b["mfc"].mass_flow_rate), Y_in, h_in)
-        r_T = abs(dT) * tau / ph.T
-        r_cho = np.abs(dY[icho]) * tau
-        R = max(r_T, float(np.max(r_cho)))
-        # 최소 적분 구간을 채운 뒤에만 수렴을 인정한다 (위 MIN_SPAN_TAU 참조)
-        if R < eps and net.time >= MIN_SPAN_TAU * tau:
-            res.status = STATUS_LIT if ph.T >= T_in + EXT_DT else STATUS_EXT
-            t_steady = net.time
+        # 붕괴는 확정적 결과이므로 조기 종료한다 (뜨거웠던 적이 있을 때만)
+        if ever_hot and ph.T < T_in + EXT_DT:
+            collapsed = True
             break
 
     ph = reactor.phase
-    if res.status == STATUS_INDET and np.isnan(t_steady):
-        t_steady = net.time
-    # 최종 잔차·진단
+    t_arr = np.array(hist_t); T_arr = np.array(hist_T); R_arr = np.array(hist_R)
+
+    # --- 최종 잔차·진단 ------------------------------------------------------
     try:
-        dT, dY = cstr_rhs(reactor, float(b["mfc"].mass_flow_rate), Y_in, h_in)
-        r_T = abs(dT) * tau / ph.T
-        r_cho = np.abs(dY[icho]) * tau
+        R_end, r_T, r_cho, dY = _resid()
         k = int(icho[int(np.argmax(r_cho))])
-        R = max(r_T, float(np.max(r_cho)))
         res.R_species_max_name = ("T" if r_T >= np.max(r_cho) else names[k])
         res.R_nox = float(np.max(np.abs(dY[inx]) * tau)) if inx.size else 0.0
         res.nox_converged = bool(res.R_nox < eps)
     except Exception as e:                                    # noqa: BLE001
+        R_end = float("nan")
         res.message += f" | RHS 평가 실패: {type(e).__name__}"
 
-    res.R_final = R
+    # 성장 검사용 잔차 (v10 §2-(a)). **창 중앙값**을 쓴다 — 단일 시점 값을 쓰면
+    # 잡음 바닥에서 우연히 낮은 점이 분모가 되어 성장비가 폭발한다.
+    #   실측(eps=1e-6, tau=1 s): 단일 시점 R_mid=2.29e-10, R_end=4.85e-7 ->
+    #   성장비 2116 으로 marginal 오분류. 둘 다 적분기 잡음이다.
+    # 중앙값 창: 중간 = t in [0.4, 0.6]*t_end, 끝 = t in [0.9, 1.0]*t_end.
+    R_mid = R_endw = float("nan")
+    if t_arr.size >= 10:
+        te = t_arr[-1]
+        m_mid = (t_arr >= 0.4 * te) & (t_arr <= 0.6 * te)
+        m_end = t_arr >= 0.9 * te
+        if m_mid.any():
+            R_mid = float(np.median(R_arr[m_mid]))
+        if m_end.any():
+            R_endw = float(np.median(R_arr[m_end]))
+    growth = (R_endw / R_mid) if (np.isfinite(R_mid) and R_mid > 0
+                                  and np.isfinite(R_endw)) else float("nan")
+
+    # 진동 검출 (v10 §4)
+    osc, per, amp = _detect_oscillation(t_arr, T_arr, float(ph.T))
+
+    # --- 분류 ---------------------------------------------------------------
+    if res.status == STATUS_FAIL:
+        pass
+    elif collapsed:
+        res.status = STATUS_EXT
+    else:
+        hot = bool(ph.T >= T_in + EXT_DT)
+        long_enough = net.time >= MIN_SPAN_TAU * tau
+        # 혼합 형태 성장 검사 (위 GROWTH_ATOL_FRAC 참조)
+        growth_ok = (not np.isfinite(growth)
+                     or R_endw < GROWTH_TOL * R_mid + GROWTH_ATOL_FRAC * eps)
+        converged = (np.isfinite(R_end) and R_end < eps and long_enough
+                     and growth_ok)
+        if converged:
+            res.status = STATUS_LIT if hot else STATUS_COLD
+        elif osc:
+            res.status = STATUS_OSC
+        elif np.isfinite(R_end) and R_end < eps and long_enough:
+            res.status = STATUS_MARGINAL
+            res.message += (f" | R<eps 이나 median R(끝)={R_endw:.3e} >= "
+                            f"{GROWTH_TOL}*median R(중간)={GROWTH_TOL*R_mid:.3e}"
+                            f" + {GROWTH_ATOL_FRAC*eps:.3e} (한계 안정 의심)")
+        else:
+            res.status = STATUS_INDET
+
+    # --- 느린 고유값 (P2-G4″) ------------------------------------------------
+    lam, r2, win = _fit_lambda_slow(t_arr, R_arr)
+    res.lambda_slow, res.lambda_fit_r2, res.lambda_fit_window = lam, r2, win
+
+    res.R_final = R_end
+    res.R_mid = R_mid
+    res.R_growth_ratio = growth
     res.T_ss = float(ph.T)
     res.P_ss = float(ph.P)
     res.X = np.array(ph.X)
     res.Y = np.array(ph.Y)
     res.n_steps = n_steps
-    res.t_to_steady_over_tau = float(t_steady / tau)
+    res.t_to_steady_over_tau = float(net.time / tau)
     res.tau_actual = float(reactor.mass / float(b["mfc"].mass_flow_rate))
     res.elem_err_max = elem_err
     res.elem_abs_dev_max = elem_abs
@@ -335,6 +487,8 @@ def solve_cstr(T_in: float, P: float, phi: float, tau: float,
     res.elem_excluded = res_excluded
     res.ever_hot = ever_hot
     res.sumY_dev_max = sumY_dev
+    res.osc_period = per
+    res.osc_amplitude = amp
     res.wall_time_s = time.perf_counter() - t0
 
     # 평형 근접도는 **정상상태 수렴과 다른 것**이다 (v8 §1). 별도 열로 기록.

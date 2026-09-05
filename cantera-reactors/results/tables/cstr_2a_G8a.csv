@@ -1,0 +1,7 @@
+﻿# timestamp=2026-09-05T12:31:45; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=39ec413-dirty; purpose=P2-G8a 해의 유일성 (tau > tau_basin); tau_basin_IC=equilibrate('HP') from inlet; tau_basin_s=2.095800e-04; tau_ext_s=7.89062425e-05
+tau_s,T_ss_cont,T_ss_indep,rel_diff,status_indep,verdict
+3.14370000e-04,1898.6370,1898.6370,2.754394e-15,lit,PASS
+2.36091755e-03,2055.2691,2055.2691,1.216926e-14,lit,PASS
+1.77304822e-02,2162.2317,2162.2317,1.997561e-12,lit,PASS
+1.33155857e-01,2211.9123,2211.9123,1.144315e-11,lit,PASS
+1.00000000e+00,2223.7773,2223.7773,0.000000e+00,lit,PASS

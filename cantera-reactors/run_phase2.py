@@ -3,6 +3,7 @@
 실행:
     python run_phase2.py eps      # v8 §8-1: P2-G1 ε 수렴 연구 (+ 방어 검사, basin 탐침)
     python run_phase2.py pilot    # v9 §8-2: 파일럿 5케이스 + 소요시간 추정
+    python run_phase2.py 2a       # v10 §6-2: 2A 본계산
 
 **§8-1 범위를 넘어가지 않는다.** 채택 ε 가 이후 전부를 좌우하므로
 여기서 한 번 보고하고 승인을 받는다.
@@ -480,11 +481,436 @@ def pilot(eps: float | None = None, H: float | None = None) -> dict:
     return {"rows": rows, "total_est_s": tot}
 
 
+# ==========================================================================
+# 2A 본계산 (v8 §3, v10 §6-2) — T_in = 300 K, 하강 스윕 + 소염
+# ==========================================================================
+# 규율 ⑥ (i)~(v) — 실행 전 명시. §2·§3 의 두 게이트(P2-G5a, P2-G4")는 v10 이
+# 채워 뒀고, 나머지를 여기 쓴다.
+#
+# P2-G3 (τ_ext 확정)
+#  (i)   실패 모드: 브래킷이 닫히지 않음(indeterminate/marginal 이 경계를 채움),
+#        또는 τ_ext 가 1e-5~1e-2 범위 밖
+#  (ii)  독립성: 이분법 입력(τ)과 출력(lit/non-lit 이진 판정)은 독립.
+#        판정에 τ_ext 자신이 들어가지 않는다
+#  (iii) 구별력: "소염이 잘 정의된 접선분기" vs "판정 문턱 인공물" —
+#        후자면 ε(P2-G1)와 K_v 에 τ_ext 가 의존한다. 둘 다 이미 확인됨
+#  (iv)  전제: 하강 continuation 이 오염되지 않았을 것.
+#        위반 탐지 = P2-G7(원소·ΣY) + P2-G8b(경로 독립성)
+#  (v)   하류 정합성: τ_ext 는 P2-G5(비 > 100)와 P2-G4"(τ−τ_ext)에 쓰인다.
+#        3 유효숫자면 둘 다 충분하고, 브래킷 0.005% 로 그보다 두 자리 여유
+#
+# P2-G6 (N 화학 독립성)
+#  (i)   실패 모드: τ_ext 가 N 차단으로 2% 넘게 이동 -> 소염이 NOx 에 결합됨
+#  (ii)  독립성: multiplier(입력)와 τ_ext(이분법 출력)는 대수적으로 독립
+#  (iii) 구별력: "소염은 C/H/O 현상" vs "NOx 가 관여" — 두 가설이 다른 값을 낸다.
+#        Phase 1 에서 **회분식 느린 완화는 전부 질소 화학**이었으므로
+#        (v7 확정 4), CSTR 에서도 그렇다면 2% 를 넘을 것이다
+#  (iv)  전제: N 차단이 C/H/O 화학을 직접 바꾸지 않을 것. 위반 탐지 =
+#        차단 후 lit 분기 T_ss 가 full 대비 크게 다르면 (여기서 함께 보고)
+#  (v)   하류 정합성: 이 게이트는 "τ_ext 를 C/H/O 수치로 인용해도 되는가"를 정한다.
+#        2% 면 3 유효숫자를 흔들지 않는다
+#
+# P2-G7 (보존)
+#  (i)   실패 모드: continuation 체인 오염, 적분기 tolerance 부족
+#  (ii)  독립성: 보존량(출력)과 τ 격자(입력)는 독립
+#  (iii) 구별력: "적분이 건전" vs "체인 오염" — 후자면 여유비가 1 을 넘는다
+#  (iv)  전제: 없는 원소를 제외했을 것 (표준 규칙 §5-5). 위반 탐지 = 제외 목록 기록
+#  (v)   하류 정합성: 모든 결과가 이 위에 서 있으므로 가장 엄격하게 건다
+#
+# P2-G8a/b/c 는 v9 §4 가 정의했고 (iv) 위반 탐지가 서로를 덮는다:
+#  G8a 는 흡인영역이 넓은 곳(τ > τ_basin)에서 해의 유일성을,
+#  G8b 는 체인 오염을 (오염된 체인은 경로에 의존),
+#  G8c 는 그 해가 진짜 안정 정상상태임을 (엉뚱한 착지면 복귀하지 않음) 검사한다.
+#
+# P2-G9 (불완전 연소 구간)
+#  (i)   실패 모드: 소염 직전 T_ss 가 평형에 가까움 -> 소염이 아니라 다른 현상
+#  (ii)  독립성: T_ss(적분 결과)와 평형 온도(열역학)는 독립
+#  (iii) 구별력: "화학 속도 제한이 실재" vs "τ 만 줄었을 뿐" 을 구별
+#  (iv)  전제: 소염 직전 상태가 정상상태일 것. 위반 탐지 = 그 점의 status == lit
+#  (v)   하류 정합성: Phase 4 의 연소효율 정의가 이 구간에 산다. 200 K 이면 충분
+
+G3_RANGE = (1e-5, 1e-2)
+G6_TOL = 0.02
+G8A_TOL = 0.01
+G8BC_TOL = 0.001
+G9_MIN_GAP = 200.0
+G4_P_RANGE = (0.35, 0.65)
+G4_R2_MIN = 0.95
+G4_FIT_R2_MIN = 0.98
+TAU_START_2A = 1.0
+
+
+def _chain_to(T_in: float, phi: float, tau_target: float, ratio: float,
+              eps: float, H: float, tau_start: float = TAU_START_2A,
+              **kw) -> C.CSTRState:
+    """τ_start 에서 ratio 로 내려가 **정확히 τ_target** 에 도달하는 continuation.
+
+    P2-G8b(경로 독립성)는 같은 τ 를 서로 다른 스텝비로 도달했을 때를 비교하므로,
+    두 경로가 같은 종점에 정확히 닿아야 한다.
+    """
+    init = None
+    tau = tau_start
+    last = None
+    while tau > tau_target * 1.0000001:
+        s = C.solve_cstr(T_in, P, phi, tau, init_TPY=init, eps=eps, H=H,
+                         branch=f"chain{ratio}", **kw)
+        if s.status != C.STATUS_LIT:
+            return s
+        init = (s.T_ss, s.P_ss, s.Y)
+        last = s
+        tau = max(tau * ratio, tau_target)
+        if abs(tau - tau_target) / tau_target < 1e-9:
+            break
+    return C.solve_cstr(T_in, P, phi, tau_target, init_TPY=init, eps=eps, H=H,
+                        branch=f"chain{ratio}", **kw)
+
+
+def run_2a() -> dict:
+    eps, H = settings.ADOPTED_EPS, settings.ADOPTED_H
+    hr("2A 본계산 — T_in = 300 K, 단열, phi = 1.0, 1 atm")
+    print(f"  eps = {eps:.0e}, H = {H:.0f}*tau, tau = 질량 기준, K_v = {C.PRESSURE_COEFF:g}")
+    print(f"  수렴 판정 = R(H) < eps AND R(H) < {C.GROWTH_TOL}*R(H/2) + "
+          f"{C.GROWTH_ATOL_FRAC}*eps  (v10 §2 + 표준규칙 §5-5)")
+    print(f"  status 집합: lit / extinguished / cold_steady / marginal / "
+          f"oscillatory / indeterminate / integrator_failure\n")
+
+    gates, rows = {}, []
+
+    # ---------------- 하강 스윕 + tau_ext ------------------------------------
+    hr("하강 스윕 + tau_ext 이분법 (P2-G3)")
+    r = C.find_tau_ext(T_IN_2A, P, PHI, eps, H=H, tol_rel=5e-5,
+                       tau_start=TAU_START_2A, verbose=True)
+    tau_ext = r.tau_ext
+    from collections import Counter
+    cnt = Counter(s.status for s in r.states)
+    print(f"\n  tau_ext = {tau_ext:.6e} s  (3 유효숫자 {tau_ext:.3g})")
+    print(f"  브래킷 [{r.tau_non:.6e}, {r.tau_lit:.6e}] 폭 {r.rel_width*100:.4f}%")
+    print(f"  status 분포: {dict(cnt)}")
+    g3 = (G3_RANGE[0] < tau_ext < G3_RANGE[1]) and r.rel_width < 0.005
+    print(f"  [P2-G3] 1e-5 < tau_ext < 1e-2 이고 브래킷 폭 < 0.5% -> "
+          f"{'PASS' if g3 else 'FAIL'}")
+    gates["P2-G3"] = g3
+    for s in r.states:
+        rows.append(_row2a(s, eps, H, "2A-down"))
+
+    lits = sorted([s for s in r.states if s.status == C.STATUS_LIT],
+                  key=lambda s: s.tau)
+
+    # ---------------- P2-G7 보존 --------------------------------------------
+    hr("P2-G7 — 전 continuation 스텝의 보존")
+    e = max(s.elem_err_max for s in r.states)
+    ea = max(s.elem_abs_dev_max for s in r.states)
+    y = max(s.sumY_dev_max for s in r.states)
+    nfail = sum(1 for s in r.states if s.status == C.STATUS_FAIL)
+    print(f"  원소 여유비 최대 = {e:.3e} (기준 1.0)   절대 편차 {ea:.3e}")
+    print(f"  |sumY-1| 최대    = {y:.3e} (기준 1e-8)")
+    print(f"  제외 원소        = {r.states[0].elem_excluded or '없음'}")
+    print(f"  적분기 실패      = {nfail}건, 체인 재시작 = {r.sweep.chain_restarts}회")
+    g7 = (e < 1.0) and (y < 1e-8) and nfail == 0
+    print(f"  [P2-G7] -> {'PASS' if g7 else 'FAIL'}")
+    gates["P2-G7"] = g7
+
+    # ---------------- P2-G9 불완전 연소 구간 ---------------------------------
+    hr("P2-G9 — 소염 직전 T_ss 가 평형보다 200 K 이상 낮은가")
+    geq = make_gas(T_IN_2A, P, PHI); geq.equilibrate("HP")
+    s_edge = lits[0]
+    gap = geq.T - s_edge.T_ss
+    print(f"  소염 직전 lit: tau = {s_edge.tau:.6e} s ({s_edge.tau/tau_ext:.3f}*tau_ext)")
+    print(f"  T_ss = {s_edge.T_ss:.2f} K,  equilibrate('HP') = {geq.T:.2f} K")
+    print(f"  간격 = {gap:.2f} K (기준 200 K) -> {'PASS' if gap > G9_MIN_GAP else 'FAIL'}")
+    print(f"  미연 CH4 = {s_edge.x('CH4'):.4e},  CO = {s_edge.x('CO'):.4e}  "
+          f"(Phase 4 연소효율이 사는 구간)")
+    gates["P2-G9"] = gap > G9_MIN_GAP
+
+    # ---------------- P2-D3 소염 순간 먼저 붕괴하는 종 ------------------------
+    hr("P2-D3 (diagnostic) — 소염 순간 먼저 붕괴하는 종")
+    print("  소염 직전 lit 상태와, 그보다 한 스텝 작은 tau 의 비-lit 상태를 비교한다.")
+    non = [s for s in r.states if s.status != C.STATUS_LIT and s.tau < tau_ext * 1.2]
+    d3rows = []
+    if non:
+        s_out = min(non, key=lambda s: abs(s.tau - tau_ext))
+        watch = ["H", "OH", "O", "CH4", "CO", "CO2", "H2O", "O2", "NO"]
+        print(f"  lit(tau={s_edge.tau:.4e}) vs {s_out.status}(tau={s_out.tau:.4e})")
+        print(f"    {'종':>5s} {'X(lit)':>13s} {'X(소염)':>13s} {'비':>11s}")
+        for nm in watch:
+            a, bx = s_edge.x(nm), s_out.x(nm)
+            ratio = bx / a if a > 0 else float("nan")
+            print(f"    {nm:>5s} {a:13.5e} {bx:13.5e} {ratio:11.3e}")
+            d3rows.append({"species": nm, "X_lit": f"{a:.8e}",
+                           "X_extinguished": f"{bx:.8e}",
+                           "ratio": f"{ratio:.6e}",
+                           "tau_lit": f"{s_edge.tau:.6e}",
+                           "tau_out": f"{s_out.tau:.6e}"})
+        rad = [nm for nm in ("H", "OH", "O")]
+        print(f"  -> 라디칼 풀(H, OH, O) 비: "
+              + ", ".join(f"{nm} {s_out.x(nm)/s_edge.x(nm):.2e}" for nm in rad))
+
+    # ---------------- P2-G4" 느린 고유값 멱법칙 ------------------------------
+    hr('P2-G4" — 자연 과도의 후기 감쇠에서 lambda_slow, 멱법칙 (v10 §3)')
+    print("  섭동을 주지 않는다. continuation 과도의 후기 지수 감쇠는")
+    print("  **선형화의 성질**이므로 초기 변위가 작아져도 감쇠율은 변하지 않는다.")
+    fracs = np.logspace(-3, 0, 8)
+    g4rows, xs, ys = [], [], []
+    print(f"    {'(t-te)/te':>11s} {'tau [s]':>12s} {'status':>13s} "
+          f"{'lambda_slow':>13s} {'fit R2':>8s} {'창':>26s}")
+    init = None
+    for f in sorted(fracs, reverse=True):
+        tau_i = tau_ext * (1.0 + f)
+        s = _chain_to(T_IN_2A, PHI, tau_i, 0.8, eps, H)
+        ok = (s.status == C.STATUS_LIT and np.isfinite(s.lambda_slow)
+              and s.lambda_fit_r2 > G4_FIT_R2_MIN and s.lambda_slow < 0)
+        print(f"    {f:11.3e} {tau_i:12.5e} {s.status:>13s} "
+              f"{s.lambda_slow:13.4e} {s.lambda_fit_r2:8.4f} "
+              f"{s.lambda_fit_window:>26s}{'' if ok else '  <- 제외'}")
+        g4rows.append({"frac": f"{f:.6e}", "tau_s": f"{tau_i:.8e}",
+                       "status": s.status,
+                       "lambda_slow": f"{s.lambda_slow:.8e}",
+                       "lambda_fit_r2": f"{s.lambda_fit_r2:.6f}",
+                       "lambda_fit_window": s.lambda_fit_window,
+                       "used": ok, "T_ss": f"{s.T_ss:.4f}"})
+        rows.append(_row2a(s, eps, H, "2A-G4"))
+        if ok:
+            xs.append(f * tau_ext); ys.append(abs(s.lambda_slow))
+    if len(xs) >= 4:
+        lx, ly = np.log(np.array(xs)), np.log(np.array(ys))
+        p_exp, c = np.polyfit(lx, ly, 1)
+        pred = p_exp * lx + c
+        r2 = 1 - float(np.sum((ly - pred) ** 2)) / float(np.sum((ly - ly.mean()) ** 2))
+        g4 = (G4_P_RANGE[0] <= p_exp <= G4_P_RANGE[1]) and r2 > G4_R2_MIN
+        print(f"\n  |lambda_slow| ~ (tau - tau_ext)^p  ->  p = {p_exp:.4f}, "
+              f"R2 = {r2:.5f}  (n={len(xs)})")
+        print(f"  [P2-G4\"] p in [0.35, 0.65] 이고 R2 > 0.95 -> "
+              f"{'PASS' if g4 else 'FAIL'}")
+        print(f"  구별력: saddle-node p~0.5 / transcritical p~1 / 임계감속없음 p~0")
+    else:
+        p_exp, r2, g4 = float("nan"), float("nan"), False
+        print(f"\n  [P2-G4\"] 사용 가능한 점이 {len(xs)}개뿐 -> FAIL (사유 위 표)")
+    gates['P2-G4"'] = g4
+
+    # ---------------- P2-G8a/b/c --------------------------------------------
+    hr("P2-G8a/b/c — 해의 유일성 / 경로 독립성 / 섭동 복귀")
+    tau_basin = 2.0958e-04       # v9 측정값 (IC = equilibrate('HP') from inlet)
+    print(f"  tau_basin = {tau_basin:.4e} s (v9 측정, IC = HP 평형). "
+          f"tau_basin/tau_ext = {tau_basin/tau_ext:.3f}")
+
+    print(f"\n  [P2-G8a] tau > tau_basin 인 5점: 냉시동 재계산 상대차 < 1%")
+    a_taus = np.logspace(np.log10(tau_basin * 1.5), np.log10(TAU_START_2A), 5)
+    g8a_rows, g8a = [], True
+    print(f"    {'tau [s]':>11s} {'T_ss(cont)':>11s} {'T_ss(indep)':>12s} "
+          f"{'상대차':>10s} {'판정':>6s}")
+    for tt in a_taus:
+        sc = _chain_to(T_IN_2A, PHI, float(tt), 0.8, eps, H)
+        si = C.solve_cstr(T_IN_2A, P, PHI, float(tt), init_TPY=None, eps=eps, H=H,
+                          branch="2A-G8a-indep")
+        d = abs(si.T_ss - sc.T_ss) / sc.T_ss
+        ok = d < G8A_TOL and si.status == C.STATUS_LIT
+        g8a &= ok
+        print(f"    {tt:11.4e} {sc.T_ss:11.3f} {si.T_ss:12.3f} {d:10.3e} "
+              f"{'PASS' if ok else 'FAIL':>6s}")
+        g8a_rows.append({"tau_s": f"{tt:.8e}", "T_ss_cont": f"{sc.T_ss:.4f}",
+                         "T_ss_indep": f"{si.T_ss:.4f}", "rel_diff": f"{d:.6e}",
+                         "status_indep": si.status,
+                         "verdict": "PASS" if ok else "FAIL"})
+    print(f"    [P2-G8a] -> {'PASS' if g8a else 'FAIL'}")
+    gates["P2-G8a"] = g8a
+
+    print(f"\n  [P2-G8b] tau_ext < tau < tau_basin 인 5점: 스텝비 0.8 vs 0.9, "
+          f"상대차 < 0.1%")
+    b_taus = np.logspace(np.log10(tau_ext * 1.05), np.log10(tau_basin * 0.95), 5)
+    g8b_rows, g8b = [], True
+    print(f"    {'tau [s]':>11s} {'T_ss(r=0.8)':>12s} {'T_ss(r=0.9)':>12s} "
+          f"{'dT/T':>10s} {'주요종 max':>11s} {'판정':>6s}")
+    for tt in b_taus:
+        s8 = _chain_to(T_IN_2A, PHI, float(tt), 0.8, eps, H)
+        s9 = _chain_to(T_IN_2A, PHI, float(tt), 0.9, eps, H)
+        dT = abs(s9.T_ss - s8.T_ss) / s8.T_ss
+        dY = 0.0
+        for nm in ("CH4", "O2", "CO", "CO2", "H2O", "OH"):
+            a, bx = s8.x(nm), s9.x(nm)
+            if a > 1e-8:
+                dY = max(dY, abs(bx - a) / a)
+        ok = (dT < G8BC_TOL and dY < G8BC_TOL
+              and s8.status == C.STATUS_LIT and s9.status == C.STATUS_LIT)
+        g8b &= ok
+        print(f"    {tt:11.4e} {s8.T_ss:12.3f} {s9.T_ss:12.3f} {dT:10.3e} "
+              f"{dY:11.3e} {'PASS' if ok else 'FAIL':>6s}")
+        g8b_rows.append({"tau_s": f"{tt:.8e}", "T_ss_r08": f"{s8.T_ss:.4f}",
+                         "T_ss_r09": f"{s9.T_ss:.4f}", "rel_dT": f"{dT:.6e}",
+                         "rel_dY_max": f"{dY:.6e}", "path_ratio": "0.8 vs 0.9",
+                         "verdict": "PASS" if ok else "FAIL"})
+    print(f"    [P2-G8b] -> {'PASS' if g8b else 'FAIL'}")
+    gates["P2-G8b"] = g8b
+
+    print(f"\n  [P2-G8c] 같은 5점: T_ss 를 +-2% 흔든 뒤 0.1% 이내 복귀")
+    g8c_rows, g8c = [], True
+    print(f"    {'tau [s]':>11s} {'섭동':>6s} {'T0':>10s} {'복귀 T_ss':>11s} "
+          f"{'상대차':>10s} {'판정':>6s}")
+    for tt in b_taus:
+        base = _chain_to(T_IN_2A, PHI, float(tt), 0.8, eps, H)
+        if base.status != C.STATUS_LIT:
+            g8c = False
+            continue
+        for sgn in (+0.02, -0.02):
+            init = (base.T_ss * (1 + sgn), base.P_ss, base.Y)
+            sp = C.solve_cstr(T_IN_2A, P, PHI, float(tt), init_TPY=init,
+                              eps=eps, H=H, branch="2A-G8c")
+            d = abs(sp.T_ss - base.T_ss) / base.T_ss
+            ok = d < G8BC_TOL and sp.status == C.STATUS_LIT
+            g8c &= ok
+            print(f"    {tt:11.4e} {sgn*100:+5.0f}% {base.T_ss:10.3f} "
+                  f"{sp.T_ss:11.3f} {d:10.3e} {'PASS' if ok else 'FAIL':>6s}")
+            g8c_rows.append({"tau_s": f"{tt:.8e}", "perturb_size": f"{sgn:+.3f}",
+                             "T_ss_base": f"{base.T_ss:.4f}",
+                             "T_ss_return": f"{sp.T_ss:.4f}",
+                             "rel_diff": f"{d:.6e}", "status": sp.status,
+                             "verdict": "PASS" if ok else "FAIL"})
+    print(f"    [P2-G8c] -> {'PASS' if g8c else 'FAIL'}")
+    gates["P2-G8c"] = g8c
+
+    # ---------------- P2-G6 N 화학 독립성 ------------------------------------
+    hr("P2-G6 — tau_ext(full) vs tau_ext(N 화학 차단), 상대차 < 2%")
+    gas = ct.Solution("gri30.yaml")
+    ns = {s for s in gas.species_names
+          if gas.species(s).composition.get("N", 0) > 0}
+    NJ = [j for j in range(gas.n_reactions)
+          if (set(gas.reaction(j).reactants) | set(gas.reaction(j).products)) & ns]
+    print(f"  N 함유 종이 관여하는 반응 {len(NJ)}개를 multiplier=0 으로")
+    rn = C.find_tau_ext(T_IN_2A, P, PHI, eps, H=H, tol_rel=5e-5,
+                        tau_start=TAU_START_2A,
+                        multipliers={j: 0.0 for j in NJ})
+    d6 = abs(rn.tau_ext - tau_ext) / tau_ext
+    g6 = d6 < G6_TOL
+    print(f"  tau_ext(full)  = {tau_ext:.6e} s")
+    print(f"  tau_ext(N-off) = {rn.tau_ext:.6e} s")
+    print(f"  상대차 = {d6*100:.4f} % (기준 2%) -> {'PASS' if g6 else 'FAIL'}")
+    lits_n = sorted([s for s in rn.states if s.status == C.STATUS_LIT],
+                    key=lambda s: s.tau)
+    if lits_n:
+        print(f"  (iv) 전제 확인 — N 차단이 C/H/O 를 직접 바꾸는가:")
+        print(f"    소염 직전 T_ss: full {s_edge.T_ss:.2f} K vs "
+              f"N-off {lits_n[0].T_ss:.2f} K")
+    gates["P2-G6"] = g6
+    for s in rn.states:
+        rows.append(_row2a(s, eps, H, "2A-Noff"))
+
+    # ---------------- P2-D1/D2/D4 -------------------------------------------
+    hr("P2-D1/D2/D4 (diagnostic)")
+    print("  [P2-D1] 종별 잔차와 수렴 시간 — v8 §1 의 H1/H2 판정")
+    print("    H1 (화학시간 지배): N 종 수렴시간 / C·H·O 수렴시간 > 100")
+    print("    H2 (유출 정규화)  : 모든 종이 ~수 tau 안에 수렴, 비 1~10")
+    print(f"    {'tau [s]':>11s} {'R(C/H/O)':>11s} {'R(N)':>11s} {'비':>9s} "
+          f"{'nox_conv':>9s} {'최대종':>8s}")
+    d1rows = []
+    for s in lits[::max(1, len(lits)//6)][:6]:
+        ratio = s.R_nox / s.R_final if s.R_final > 0 else float("nan")
+        print(f"    {s.tau:11.4e} {s.R_final:11.3e} {s.R_nox:11.3e} {ratio:9.3f} "
+              f"{str(s.nox_converged):>9s} {s.R_species_max_name:>8s}")
+        d1rows.append({"tau_s": f"{s.tau:.8e}", "R_cho": f"{s.R_final:.6e}",
+                       "R_nox": f"{s.R_nox:.6e}", "ratio": f"{ratio:.6f}",
+                       "nox_converged": s.nox_converged,
+                       "residual_max_species": s.R_species_max_name})
+    rr = [float(x["ratio"]) for x in d1rows if np.isfinite(float(x["ratio"]))]
+    if rr:
+        verdict = "H2 (유출 정규화)" if max(rr) < 10 else (
+            "H1 (화학시간 지배)" if max(rr) > 100 else "중간 — 그대로 보고")
+        print(f"    -> R_nox/R_cho 최대 {max(rr):.3f}  =>  **{verdict}**")
+
+    print(f"\n  [P2-D2] X_NO 와 X_NO/X_NO_eq vs tau (점화 분기)")
+    print(f"    {'tau [s]':>11s} {'T_ss':>9s} {'X_NO':>12s} {'X_NO/X_NO_eq':>13s}")
+    d2rows = []
+    for s in lits[::max(1, len(lits)//8)][:8]:
+        print(f"    {s.tau:11.4e} {s.T_ss:9.2f} {s.x('NO'):12.5e} "
+              f"{s.X_NO_over_eq:13.5e}")
+        d2rows.append({"tau_s": f"{s.tau:.8e}", "T_ss": f"{s.T_ss:.4f}",
+                       "X_NO": f"{s.x('NO'):.8e}",
+                       "X_NO_over_eq": f"{s.X_NO_over_eq:.8e}",
+                       "nox_converged": s.nox_converged})
+
+    print(f"\n  [P2-D4] dT_NO = T_ss(full) - T_ss(N-off) at tau = 1 s")
+    sf = C.solve_cstr(T_IN_2A, P, PHI, 1.0, eps=eps, H=H)
+    sn = C.solve_cstr(T_IN_2A, P, PHI, 1.0, eps=eps, H=H,
+                      multipliers={j: 0.0 for j in NJ})
+    dT_NO = sf.T_ss - sn.T_ss
+    print(f"    full  T_ss = {sf.T_ss:.3f} K, X_NO = {sf.x('NO'):.5e}")
+    print(f"    N-off T_ss = {sn.T_ss:.3f} K")
+    print(f"    **dT_NO = {dT_NO:+.3f} K**  (NO 생성의 열적 자기억제, Phase 4 산출물)")
+
+    # ---------------- 저장 ---------------------------------------------------
+    io.write_table(io.TABLES / "cstr_scurve.csv", rows,
+                   io.provenance(
+                       purpose="2A 본계산 — S-curve 점화 분기와 소염 (v8 §7 스키마)",
+                       T_in_K=T_IN_2A, P_atm=P/ATM, phi=PHI,
+                       tau_definition="mass-based: tau = m_reactor / mdot",
+                       eps=f"{eps:.0e}", H_horizon=f"{H:.0f}*tau",
+                       pressure_coeff=C.PRESSURE_COEFF,
+                       convergence=(f"R(H)<eps AND R(H)<{C.GROWTH_TOL}*R(H/2)"
+                                    f"+{C.GROWTH_ATOL_FRAC}*eps"),
+                       elem_check=(f"mixed |dZ|<{settings.ELEM_ATOL:.0e}+"
+                                   f"{settings.ELEM_RTOL:.0e}*Z0"),
+                       tau_ext_s=f"{tau_ext:.8e}",
+                       rtol=settings.ADOPTED_RTOL, atol=settings.ADOPTED_ATOL))
+    io.write_table(io.TABLES / "cstr_2a_gates.csv",
+                   [{"gate": k, "verdict": "PASS" if v else "FAIL"}
+                    for k, v in gates.items()],
+                   io.provenance(purpose="2A 게이트 판정 요약",
+                                 tau_ext_s=f"{tau_ext:.8e}",
+                                 tau_ext_3sig=f"{tau_ext:.3g}"))
+    io.write_table(io.TABLES / "cstr_2a_lambda_slow.csv", g4rows,
+                   io.provenance(purpose='P2-G4" 느린 고유값 멱법칙',
+                                 p_exponent=f"{p_exp:.6f}", fit_r2=f"{r2:.6f}",
+                                 method="자연 과도의 후기 지수 감쇠 (v10 §3)",
+                                 tau_ext_s=f"{tau_ext:.8e}"))
+    # 스키마가 다르므로 게이트별로 나눠 쓴다 (한 파일에 섞으면 필드 불일치)
+    for nm, rws, why in (("G8a", g8a_rows, "해의 유일성 (tau > tau_basin)"),
+                         ("G8b", g8b_rows, "경로 독립성 (스텝비 0.8 vs 0.9)"),
+                         ("G8c", g8c_rows, "섭동 복귀 (+-2% T)")):
+        if rws:
+            io.write_table(io.TABLES / f"cstr_2a_{nm}.csv", rws,
+                           io.provenance(purpose=f"P2-{nm} {why}",
+                                         tau_basin_IC="equilibrate('HP') from inlet",
+                                         tau_basin_s=f"{tau_basin:.6e}",
+                                         tau_ext_s=f"{tau_ext:.8e}"))
+    if d3rows:
+        io.write_table(io.TABLES / "cstr_2a_D3_extinction_species.csv", d3rows,
+                       io.provenance(purpose="P2-D3 소염 순간 종별 변화"))
+    io.write_table(io.TABLES / "cstr_2a_D1_residuals.csv", d1rows,
+                   io.provenance(purpose="P2-D1 종별 잔차와 수렴 (H1/H2 판정)"))
+    io.write_table(io.TABLES / "cstr_2a_D2_NO.csv", d2rows,
+                   io.provenance(purpose="P2-D2 X_NO 와 X_NO/X_NO_eq vs tau",
+                                 dT_NO_K=f"{dT_NO:.4f}",
+                                 note="nox_converged 는 정상상태 수렴이지 평형 근접이 아니다 (v8 §1)"))
+
+    # ---------------- 최종 판정 ---------------------------------------------
+    hr("2A 게이트 요약")
+    for k, v in gates.items():
+        print(f"  {k:<10s} {'PASS' if v else 'FAIL'}")
+    print(f"\n  tau_ext = {tau_ext:.6e} s  ->  **{tau_ext:.3g} s** (3 유효숫자)")
+    print(f"  dT_NO = {dT_NO:+.3f} K")
+    return {"gates": gates, "tau_ext": tau_ext, "rows": rows, "dT_NO": dT_NO}
+
+
+def _row2a(s: C.CSTRState, eps: float, H: float, branch: str) -> dict:
+    r = _row(s, eps, H)
+    r["branch"] = branch or s.branch
+    r["R_mid"] = f"{s.R_mid:.6e}"
+    r["R_end"] = f"{s.R_final:.6e}"
+    r["R_growth_ratio"] = f"{s.R_growth_ratio:.6e}"
+    r["lambda_slow"] = f"{s.lambda_slow:.8e}"
+    r["lambda_fit_r2"] = f"{s.lambda_fit_r2:.6f}"
+    r["lambda_fit_window"] = s.lambda_fit_window
+    r["H_used_over_tau"] = f"{H:.1f}"
+    r["osc_period"] = f"{s.osc_period:.6e}"
+    r["osc_amplitude"] = f"{s.osc_amplitude:.6e}"
+    return r
+
+
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else "eps"
     t0 = time.perf_counter()
     if what == "pilot":
         pilot()
+    if what == "2a":
+        run_2a()
     if what == "eps":
         r = eps_convergence_study()
         if r["adopted"]:

@@ -1,0 +1,10 @@
+﻿# timestamp=2026-09-05T12:31:45; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=39ec413-dirty; purpose=2A 게이트 판정 요약; tau_ext_s=7.89062425e-05; tau_ext_3sig=7.89e-05
+gate,verdict
+P2-G3,PASS
+P2-G7,PASS
+P2-G9,PASS
+"P2-G4""",FAIL
+P2-G8a,PASS
+P2-G8b,PASS
+P2-G8c,PASS
+P2-G6,PASS
