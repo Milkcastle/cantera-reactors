@@ -1,0 +1,20 @@
+﻿# timestamp=2026-09-06T23:58:41; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=cbe05e9-dirty; purpose=v14 §6-3 N 집합 106 vs 107 재실행; spectator_removed=[141] CH2(S) + N2 <=> CH2 + N2; prediction_P1=|d overshoot| < 0.1 K, |d ratio| < 1e-03; prediction_P2=CSTR 소염 근방은 차이가 나타날 수 있다; violation_check=max X_CH2(S) < 1e-09 인데 차이 크면 구현 의심
+experiment,case,n_blocked,metric,value,max_X_CH2S
+A_v5_7.2-2_T_overshoot,full,0,overshoot_K,164.6016,2.076384e-04
+A_v5_7.2-2_T_overshoot,N-off 107,107,overshoot_K,143.8155,2.853640e-04
+A_v5_7.2-2_T_overshoot,N-off 106,106,overshoot_K,150.7543,2.079151e-04
+B_v7_4_OH_overshoot_A_1atm,N-off 107,107,overshoot_ratio,1.000000,2.853640e-04
+B_v7_4_OH_overshoot_A_1atm,N-off 106,106,overshoot_ratio,1.000000,2.079151e-04
+B_v7_4_OH_overshoot_C_40atm,N-off 107,107,overshoot_ratio,1.002001,4.080455e-05
+B_v7_4_OH_overshoot_C_40atm,N-off 106,106,overshoot_ratio,1.004354,2.783901e-05
+C_P2-G6_tau_ext,N-off 107,107,tau_ext_s,7.99904445e-05,
+C_P2-G6_tau_ext,N-off 106,106,tau_ext_s,7.88546751e-05,
+D_P2-D4_dT_NO,full,0,T_ss_K,2223.7773,1.494002e-09
+D_P2-D4_dT_NO,N-off 107,107,T_ss_K,2228.6409,1.617670e-09
+D_P2-D4_dT_NO,N-off 106,106,T_ss_K,2228.6543,1.479890e-09
+E_v12_5_Delta0.01,full,0,T_ss_K,1722.1880,3.048254e-06
+E_v12_5_Delta0.01,N-off 107,107,T_ss_K,399.9062,4.670788e-13
+E_v12_5_Delta0.01,N-off 106,106,T_ss_K,1722.6488,3.047007e-06
+E_v12_5_Delta0.05,full,0,T_ss_K,1738.9140,2.919969e-06
+E_v12_5_Delta0.05,N-off 107,107,T_ss_K,1735.8158,4.448255e-06
+E_v12_5_Delta0.05,N-off 106,106,T_ss_K,1739.1361,2.919038e-06

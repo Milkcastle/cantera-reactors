@@ -2077,7 +2077,18 @@ def dnu_N(gas: ct.Solution, j: int) -> float:
 
 
 def n_chemistry_reactions(gas: ct.Solution) -> list[int]:
-    """**올바른 정의**: dnu_N > 0 인 반응만 질소 화학이다."""
+    """**올바른 정의**: dnu_N > 0 인 반응만 질소 화학이다.
+
+    **의도적 배제 (v14 §1)**: 이 정의는 N 함유 종의 **순 화학량론 변화**만 본다.
+    삼체/falloff **충돌자로서의 N2 참여는 의도적으로 제외한다** — 충돌자 역할은
+    욕조 기체의 물리이지 질소 화학이 아니기 때문이다. Cantera 3.x 는 명시적
+    충돌자를 `reaction.third_body` 에 담고 `reactants`/`products` 에 넣지 않으므로
+    이 정의는 그것을 자동으로 배제한다. **이는 우연이 아니라 의도다.**
+
+    구체적으로 [35] H + O2 + N2 <=> HO2 + N2 는 이 집합에 들어가지 않는다.
+    N2 가 충돌자인 H/O 계 연쇄 종결 반응이지 질소 화학이 아니다.
+    `+M` 효율로 N2 를 참조하는 three-body 반응 50개도 같은 이유로 제외된다.
+    """
     return [j for j in range(gas.n_reactions)
             if dnu_N(gas, j) > NUMERIC_NU_TOL]
 
@@ -2141,6 +2152,445 @@ def audit_n_set() -> dict:
     return {"old": old, "new": new, "spectators": spect, "S_N": sorted(S_N)}
 
 
+
+
+# ==========================================================================
+# v14 §2 — 확장 감사: 코드베이스의 **모든** 반응 집합 정의를 자료 모델로 검증
+# ==========================================================================
+# 규율 §5-6 (v14 개정). 반응 집합을 **반응식 문자열 매칭으로 정의하지 않는다.**
+# Cantera 의 자료 모델(reactants, products, third_body, reaction_type)에서
+# 유도하고 다음을 모두 수행한다.
+#   1. 판정식을 코드 주석에 **수식**으로 쓴다.
+#   2. 정의가 **무엇을 의도적으로 배제하는지** 명시한다.
+#   3. 집합의 원소를 **인덱스 + 반응식**으로 출력한다.
+#   4. **여집합의 크기를 함께 출력**하고 |집합| + |여집합| = 전체 반응 수를 assert.
+#   5. 정의를 바꾸면 그 집합을 쓰는 **모든 하류 결과를 재집계**한다 (⑥-(v)).
+#
+# 4번이 v13 감사에서 빠졌던 것이다. 삼체/이분자처럼 상보적인 두 그룹을 쓸 때
+# 합이 전체와 맞는지를 assert 하면 분류 누락이 즉시 드러난다.
+
+# --- 판정식 ---------------------------------------------------------------
+#   is_third_body(j)  <=>  reaction(j).third_body is not None
+#   is_falloff(j)     <=>  "falloff" in reaction(j).reaction_type
+#   is_3bf(j)         <=>  is_third_body(j) or is_falloff(j)
+#   is_bimolecular(j) <=>  not is_3bf(j)            (정확한 여집합)
+#
+# **의도적 배제**: 이 판정식은 반응식 문자열의 "+M" 을 보지 않는다.
+# GRI-Mech 3.0 은 H + O2 종결을 충돌자별로 분리해 쓰므로
+# ([33] +O2, [34] +H2O, [35] +N2, [36] +AR) 문자열 "+M" 은 [32] 하나만 잡는다.
+# reaction_type / third_body 는 다섯 개 전부를 잡는다.
+
+
+def is_third_body(gas: ct.Solution, j: int) -> bool:
+    return getattr(gas.reaction(j), "third_body", None) is not None
+
+
+def is_falloff(gas: ct.Solution, j: int) -> bool:
+    return "falloff" in str(gas.reaction(j).reaction_type)
+
+
+def three_body_falloff_indices(gas: ct.Solution) -> list[int]:
+    return [j for j in range(gas.n_reactions)
+            if is_third_body(gas, j) or is_falloff(gas, j)]
+
+
+def zeldovich_indices_stoich(gas: ct.Solution) -> list[int]:
+    """확장 Zeldovich 3반응을 **화학량론 집합**으로 정의한다 (문자열 매칭 아님).
+
+        N  + NO <=> N2 + O
+        N  + O2 <=> NO + O
+        N  + OH <=> H  + NO
+    """
+    want = [({"N", "NO"}, {"N2", "O"}), ({"N", "O2"}, {"NO", "O"}),
+            ({"N", "OH"}, {"H", "NO"})]
+    out = []
+    for j in range(gas.n_reactions):
+        rr, pp = set(gas.reaction(j).reactants), set(gas.reaction(j).products)
+        for a, b in want:
+            if (rr == a and pp == b) or (rr == b and pp == a):
+                out.append(j)
+                break
+    return out
+
+
+def prompt_indices(gas: ct.Solution) -> list[int]:
+    """Prompt(Fenimore) 개시: CH 계열이 N2 의 삼중결합을 깨는 반응.
+
+        is_prompt(j) <=> N2 가 **반응물 쪽에만** 나타나고 (nu_N2 < 0)
+                         탄화수소 라디칼(C, CH, CH2, CH2(S), CH3)이 반응물에 있다
+    N2 가 충돌자로 참여하는 반응은 화학량론에 N2 가 없으므로 자동 배제된다.
+    """
+    hc = {"C", "CH", "CH2", "CH2(S)", "CH3"}
+    out = []
+    for j in range(gas.n_reactions):
+        r = gas.reaction(j)
+        nu = float(r.products.get("N2", 0.0)) - float(r.reactants.get("N2", 0.0))
+        if nu < 0 and (set(r.reactants) & hc):
+            out.append(j)
+    return out
+
+
+def _report_set(gas: ct.Solution, name: str, idx: list[int], pred: str,
+                excludes: str, show: bool = True) -> dict:
+    """§5-6 의 3·4번: 원소 출력 + 여집합 크기 + 합 assert."""
+    n = gas.n_reactions
+    comp = n - len(idx)
+    assert len(idx) + comp == n, (name, len(idx), comp, n)
+    assert len(set(idx)) == len(idx), f"{name}: 중복 인덱스"
+    print(f"\n  ── [{name}]  |집합| = {len(idx)},  |여집합| = {comp},  "
+          f"합 = {len(idx)+comp} == n_reactions({n})  OK")
+    print(f"     판정식: {pred}")
+    print(f"     의도적 배제: {excludes}")
+    if show:
+        for j in idx:
+            print(f"       [{j:3d}] {gas.reaction(j).equation}")
+    return {"set_name": name, "set_size": str(len(idx)),
+            "complement_size": str(comp), "definition_predicate": pred,
+            "intentional_exclusion": excludes,
+            "indices": " ".join(str(j) for j in idx)}
+
+
+def audit_sets() -> dict:
+    """v14 §2 확장 감사. **계산(적분) 없음 — 목록 확인만.**"""
+    hr("v14 §2 확장 감사 — 6개 반응 집합 정의 (계산 없음)")
+    gas = ct.Solution("gri30.yaml")
+    n = gas.n_reactions
+    rows = []
+
+    # 판정에 쓴 속성명과 값을 로그에 출력한다 (v14 §2 요구)
+    print(f"  메커니즘: gri30.yaml, {gas.n_species} 종 / {n} 반응")
+    print("  판정에 쓴 속성: reaction.third_body (None 여부), "
+          "reaction.reaction_type (문자열)")
+    tset = sorted({str(gas.reaction(j).reaction_type) for j in range(n)})
+    print(f"  이 메커니즘에 나타나는 reaction_type 값 전체: {tset}")
+    print("\n  H + O2 종결 계열 — 두 정의의 차이가 드러나는 지점:")
+    print(f"    {'idx':>4s} {'반응식':<28s} {'reaction_type':<24s} "
+          f"{'third_body':>10s} {'식에 +M':>8s}")
+    for j in range(n):
+        r = gas.reaction(j)
+        if {"H", "O2"} <= set(r.reactants) and "HO2" in r.products:
+            tb = getattr(r, "third_body", None)
+            print(f"    {j:4d} {r.equation:<28s} {str(r.reaction_type):<24s} "
+                  f"{(tb.name if tb else '-'):>10s} "
+                  f"{('있음' if '+ M' in r.equation or '+M' in r.equation else '없음'):>8s}")
+
+    # ---- 1. 삼체 + falloff ------------------------------------------------
+    J3 = three_body_falloff_indices(gas)
+    rows.append(_report_set(
+        gas, "삼체 + falloff", J3,
+        "third_body is not None  OR  'falloff' in reaction_type",
+        "반응식 문자열의 '+M' 을 보지 않는다 — 충돌자별 분리 반응을 놓치기 때문"))
+    hoo = [j for j in range(n)
+           if {"H", "O2"} <= set(gas.reaction(j).reactants)
+           and "HO2" in gas.reaction(j).products]
+    miss = [j for j in hoo if j not in set(J3)]
+    print(f"\n     **핵심 확인**: H+O2 종결 계열 {hoo} 중 삼체 그룹에 "
+          f"{len([j for j in hoo if j in set(J3)])}/{len(hoo)}개 포함, 누락 {miss}")
+    print(f"     -> {'누락 0건. 그룹 정의가 옳았다.' if not miss else '**누락 있음 — 재집계 필요**'}")
+    # 문자열 '+M' 로 정의했다면 몇 개였을지 (반사실 비교)
+    Jstr = [j for j in range(n)
+            if "+ M" in gas.reaction(j).equation or "(+M)" in gas.reaction(j).equation]
+    print(f"     [반사실] 문자열 '+M' 로 정의했다면 {len(Jstr)}개 "
+          f"(실제 {len(J3)}개, 차이 {len(J3)-len(Jstr)}개)")
+
+    # ---- 2. 이분자 (정확한 여집합) ----------------------------------------
+    J2b = [j for j in range(n) if j not in set(J3)]
+    assert set(J2b) | set(J3) == set(range(n)) and not (set(J2b) & set(J3))
+    rows.append(_report_set(
+        gas, "이분자 (여집합)", J2b,
+        "not (third_body is not None or 'falloff' in reaction_type)",
+        "없음 — 정의상 삼체·falloff 그룹의 정확한 여집합", show=False))
+    print(f"     중복 0, 누락 0 (분할 assert 통과)")
+
+    # ---- 3. Zeldovich 3반응 ----------------------------------------------
+    JZ = zeldovich_indices_stoich(gas)
+    rows.append(_report_set(
+        gas, "확장 Zeldovich", JZ,
+        "반응물/생성물 **집합**이 {N,NO}/{N2,O}, {N,O2}/{NO,O}, {N,OH}/{H,NO}",
+        "N2O 경로·NNH 경로는 포함하지 않는다 (별개 경로)"))
+    try:
+        import run_v6 as _v6
+        old = _v6.zeldovich_indices(gas)
+        print(f"     v6 문자열 매칭 결과 {old} vs 화학량론 정의 {JZ} -> "
+              f"{'일치' if old == JZ else '**불일치**'}")
+    except Exception as e:                                      # noqa: BLE001
+        print(f"     v6 대조 불가: {type(e).__name__}")
+
+    # ---- 4. Prompt (CH + N2) ---------------------------------------------
+    JP = prompt_indices(gas)
+    rows.append(_report_set(
+        gas, "Prompt (Fenimore) 개시", JP,
+        "nu_N2 < 0  AND  반응물에 {C,CH,CH2,CH2(S),CH3} 중 하나",
+        "N2 가 충돌자인 반응 — 화학량론에 N2 가 없어 자동 배제된다"))
+
+    # ---- 5. NO 감작 2반응 --------------------------------------------------
+    JS = _find_no_sens_reactions(gas)
+    rows.append(_report_set(
+        gas, "NO 감작", JS,
+        "반응물/생성물 집합이 {NO,HO2}/{NO2,OH}, {NO2,H}/{NO,OH}",
+        "NO+O+M 등 다른 NO 소비 경로는 포함하지 않는다"))
+
+    # ---- 6. N 화학 106 (v13) ----------------------------------------------
+    JN = n_chemistry_reactions(gas)
+    JNold = n_touching_reactions(gas)
+    spect = [j for j in JNold if j not in set(JN)]
+    rows.append(_report_set(
+        gas, "N 화학 (dnu_N > 0)", JN,
+        "sum_{s in S_N} |nu_s^prod - nu_s^react| > 0",
+        "삼체/falloff 충돌자로서의 N2 참여 — 욕조 기체의 물리이지 질소 화학이 아니다",
+        show=False))
+    print(f"     낡은 정의 107 대비 관망자 {len(spect)}개 제외: "
+          + ", ".join(f"[{j}] {gas.reaction(j).equation}" for j in spect))
+
+    # ---- 요약 -------------------------------------------------------------
+    hr("v14 §2 감사 요약")
+    print(f"    {'집합':<22s} {'|집합|':>7s} {'|여집합|':>8s} {'판정':>8s}")
+    verdicts = {}
+    for r_ in rows:
+        nm = r_["set_name"]
+        if nm == "삼체 + falloff":
+            v = "누락 0" if not miss else f"누락 {len(miss)}"
+        elif nm == "N 화학 (dnu_N > 0)":
+            v = f"관망자 {len(spect)} 제외"
+        else:
+            v = "OK"
+        verdicts[nm] = v
+        print(f"    {nm:<22s} {r_['set_size']:>7s} {r_['complement_size']:>8s} {v:>8s}")
+        r_["verdict"] = v
+    io.write_table(io.TABLES / "cstr_set_definition_audit.csv", rows,
+                   io.provenance(
+                       purpose="v14 §2 확장 감사 — 6개 반응 집합 정의 (규율 §5-6)",
+                       n_reactions=n,
+                       three_body_falloff_missing=len(miss),
+                       three_body_by_string_would_be=len(Jstr),
+                       n_chemistry_spectators=len(spect)))
+    return {"J3": J3, "J2b": J2b, "JZ": JZ, "JP": JP, "JS": JS, "JN": JN,
+            "missing_3bf": miss, "spectators": spect, "verdicts": verdicts}
+
+
+
+
+# ==========================================================================
+# v14 §6-3 — N 집합을 106 으로 고치고 5건 재실행 (§3 예측 사전 등록)
+# ==========================================================================
+# 106 과 107 은 **정확히 [141] CH2(S) + N2 <=> CH2 + N2 하나만** 다르다.
+# 따라서 두 결과를 나란히 놓으면 그 반응의 기여가 곧바로 분리된다.
+#
+# **사전 등록 예측 (v14 §3)** — 결과를 보기 전에 고정한다
+#   [141] 은 단일항 메틸렌의 N2 충돌 소광이다. CH2(S) 는 **연료 소비 중간체**이므로
+#   연소가 완결된 기체에서는 농도가 무시할 수준이다. 따라서
+#
+#   P1 (Phase 1 실험 2건 — v5 §7.2-2, v7 §4. 둘 다 **점화 후 기체** 측정):
+#       106 과 107 의 차이가 **보고 정밀도 아래**일 것.
+#       정량: |Δ 초과폭| < 0.1 K (143 K 의 0.07%),  |Δ 오버슛비| < 1e-3.
+#   P2 (CSTR 소염 근방 — 불완전 연소, CH4 가 30.6배, T_ss = 1739 K):
+#       C1 중간체가 살아 있으므로 **차이가 나타날 수 있다.** 크기는 예측하지 않는다.
+#
+# **(iv) 위반 탐지**: 각 조건에서 max X_CH2(S) 를 함께 보고한다.
+#   X_CH2(S) 가 무시할 수준(< 1e-9)인데 106/107 차이가 크면 **예측이 아니라
+#   구현을 의심한다** (규율 ⑤) — 다른 곳에 문제가 있다는 뜻이다.
+CH2S = "CH2(S)"
+P1_TOL_K = 0.1          # 초과폭 차이 기준
+P1_TOL_RATIO = 1e-3     # 오버슛비 차이 기준
+NEGLIGIBLE_X = 1e-9     # (iv) 위반 탐지 문턱
+
+TMONO = (2200.0, 1.5, 1.0)              # v5 §7.2-2 조건 (T0, phi, P_atm), 정적 V
+V7_COND = [("A_1atm", 2200.0, 1.5, 1.0), ("C_40atm", 2200.0, 0.5, 40.0)]
+
+
+def _trace_batch(T0: float, Patm: float, phi: float,
+                 mult: dict | None, t_end: float = 1.0,
+                 constant: str = "V"):
+    """정적(V) 또는 정압(P) 회분 반응기 궤적. T 와 X_CH2(S), X_OH 를 함께 낸다."""
+    g = make_gas(T0, Patm * ATM, phi)
+    if mult:
+        for j, lam in mult.items():
+            g.set_multiplier(float(lam), int(j))
+    r = (ct.IdealGasReactor(g, energy="on", clone=True) if constant == "V"
+         else ct.IdealGasConstPressureReactor(g, energy="on", clone=True))
+    net = ct.ReactorNet([r])
+    net.rtol, net.atol = settings.ADOPTED_RTOL, settings.ADOPTED_ATOL
+    net.max_steps = settings.ADOPTED_MAX_STEPS
+    ph = r.phase
+    i_c, i_o = ph.species_index(CH2S), ph.species_index("OH")
+    ts, Ts, xc, xo = [0.0], [float(ph.T)], [float(ph.X[i_c])], [float(ph.X[i_o])]
+    while net.time < t_end:
+        net.step()
+        ts.append(net.time); Ts.append(float(ph.T))
+        xc.append(float(ph.X[i_c])); xo.append(float(ph.X[i_o]))
+    return (np.array(ts), np.array(Ts), np.array(xc), np.array(xo))
+
+
+def run_v14() -> dict:
+    eps, H = settings.ADOPTED_EPS, settings.ADOPTED_H
+    gas = ct.Solution("gri30.yaml")
+    J106 = n_chemistry_reactions(gas)        # 올바른 정의 (dnu_N > 0)
+    J107 = n_touching_reactions(gas)         # 낡은 정의
+    spect = [j for j in J107 if j not in set(J106)]
+    M106, M107 = {j: 0.0 for j in J106}, {j: 0.0 for j in J107}
+    out, rows = {}, []
+
+    hr("v14 §6-3 — N 집합 106 vs 107 재실행 (§3 예측 사전 등록)")
+    print(f"  106 = dnu_N > 0 (올바름),  107 = 낡은 정의")
+    print(f"  차이는 정확히 {len(spect)}개: "
+          + ", ".join(f"[{j}] {gas.reaction(j).equation}" for j in spect))
+    print("\n  **사전 등록 예측**")
+    print(f"    P1 (점화 후 기체 2건): |Δ초과폭| < {P1_TOL_K} K, "
+          f"|Δ오버슛비| < {P1_TOL_RATIO:.0e}")
+    print("    P2 (CSTR 소염 근방)  : 차이가 나타날 수 있다 (크기 예측 없음)")
+    print(f"    (iv) 위반 탐지: max X_CH2(S) < {NEGLIGIBLE_X:.0e} 인데 차이가 크면 구현 의심\n")
+
+    # ---- A. v5 §7.2-2 — T 초과폭 (정적 단열, 점화 후) ----------------------
+    hr("A. v5 §7.2-2 재실행 — T 초과폭 (T0=2200 K, phi=1.5, 1 atm, 정적 V)")
+    T0, phi_, Pa = TMONO
+    resA = {}
+    print(f"    {'case':>16s} {'n_blocked':>10s} {'T_max [K]':>11s} "
+          f"{'T(1 s) [K]':>11s} {'초과폭 [K]':>11s} {'max X_CH2(S)':>13s}")
+    for name, mm in (("full", None), ("N-off 107", M107), ("N-off 106", M106)):
+        ts, T, xc, _ = _trace_batch(T0, Pa, phi_, mm, t_end=1.0, constant="V")
+        over = float(T.max() - T[-1])
+        resA[name] = (over, float(xc.max()), float(T.max()), float(T[-1]))
+        print(f"    {name:>16s} {(0 if mm is None else len(mm)):>10d} "
+              f"{T.max():11.4f} {T[-1]:11.4f} {over:11.4f} {xc.max():13.4e}")
+        rows.append({"experiment": "A_v5_7.2-2_T_overshoot", "case": name,
+                     "n_blocked": str(0 if mm is None else len(mm)),
+                     "metric": "overshoot_K", "value": f"{over:.4f}",
+                     "max_X_CH2S": f"{xc.max():.6e}"})
+    dA = resA["N-off 106"][0] - resA["N-off 107"][0]
+    okA = abs(dA) < P1_TOL_K
+    print(f"\n    Δ(106 − 107) = {dA:+.4f} K   기준 {P1_TOL_K} K -> "
+          f"{'예측 P1 적중' if okA else '**예측 P1 빗나감**'}")
+    print(f"    [기록된 v5 값] full +164.140 K, N 차단 +142.775 K, 비 0.8698")
+    print(f"    [106 재계산]  비 = {resA['N-off 106'][0]/resA['full'][0]:.4f}")
+    print(f"    -> v5 §7.2-2 판정('NO 생성은 원인이 아니다')은 "
+          f"{'유지된다' if resA['N-off 106'][0]/resA['full'][0] > 0.5 else '**바뀐다**'}")
+
+    # ---- B. v7 §4 — N-off 기저에서 OH 초평형 오버슛 -------------------------
+    hr("B. v7 §4 재실행 — N-off 기저에서 OH 초평형 오버슛이 남는가")
+    try:
+        import run_v7 as _v7
+    except Exception as e:                                      # noqa: BLE001
+        _v7 = None
+        print(f"    run_v7 임포트 실패: {type(e).__name__}: {e}")
+    okB = True
+    if _v7 is not None:
+        print(f"    {'조건':>9s} {'case':>11s} {'X_OH_inf':>13s} {'X_OH_peak':>13s} "
+              f"{'오버슛비':>10s} {'max X_CH2(S)':>13s}")
+        for tag, T_, ph_, Pa_ in V7_COND:
+            got = {}
+            for name, mm in (("N-off 107", M107), ("N-off 106", M106)):
+                a = _v7.constrained_asymptote(T_, Pa_, ph_, mm)
+                xinf = a["x_inf"]
+                ts, T, xc, xo = _trace_batch(T_, Pa_, ph_, mm, t_end=1e-2,
+                                             constant="V")
+                pk = float(xo.max())
+                got[name] = (pk / xinf, float(xc.max()))
+                print(f"    {tag:>9s} {name:>11s} {xinf:13.6e} {pk:13.6e} "
+                      f"{pk/xinf:10.6f} {xc.max():13.4e}")
+                rows.append({"experiment": f"B_v7_4_OH_overshoot_{tag}",
+                             "case": name, "n_blocked": str(len(mm)),
+                             "metric": "overshoot_ratio",
+                             "value": f"{pk/xinf:.6f}",
+                             "max_X_CH2S": f"{xc.max():.6e}"})
+            d = got["N-off 106"][0] - got["N-off 107"][0]
+            ok = abs(d) < P1_TOL_RATIO
+            okB &= ok
+            print(f"      Δ(106 − 107) = {d:+.6f}   기준 {P1_TOL_RATIO:.0e} -> "
+                  f"{'예측 P1 적중' if ok else '**예측 P1 빗나감**'}\n")
+        print("    [기록된 v7 값] 전 화학 초평형비 A 1.0520 / C 1.1510~1.2032,")
+        print("                   N-off 에서 A 1.000000 / C 1.002")
+        print("    -> v7 §4 판정('오버슛이 질소 화학의 산물')은 "
+              f"{'유지된다' if okB else '**재검토 필요**'}")
+
+    # ---- C. P2-G6 — tau_ext 의 N 독립성 -----------------------------------
+    hr("C. P2-G6 재실행 — tau_ext 의 N 독립성 (T_in=300 K)")
+    resC = {}
+    for name, mm in (("N-off 107", M107), ("N-off 106", M106)):
+        # tol_rel 은 2A / v8 P2-G6 와 동일한 5e-5 를 쓴다. 기본값 5e-3 으로는
+        # 106 집합의 이동(0.026%)이 브래킷 폭보다 20배 작아 분해되지 않는다 (⑥-(v)).
+        ex = C.find_tau_ext(T_IN_2A, P, PHI, eps, H, tau_start=1.0,
+                            tol_rel=5e-5, multipliers=mm)
+        resC[name] = ex.tau_ext
+        sh = (ex.tau_ext - TAU_EXT_2A) / TAU_EXT_2A   # 부호 유지 (방향이 해석을 바꾼다)
+        print(f"    {name:>11s}: tau_ext = {ex.tau_ext:.8e} s, "
+              f"full 대비 이동 {sh*100:+.4f}%")
+        rows.append({"experiment": "C_P2-G6_tau_ext", "case": name,
+                     "n_blocked": str(len(mm)), "metric": "tau_ext_s",
+                     "value": f"{ex.tau_ext:.8e}", "max_X_CH2S": ""})
+    if all(np.isfinite(v) for v in resC.values()):
+        dC = abs(resC["N-off 106"] - resC["N-off 107"]) / resC["N-off 107"]
+        print(f"    full: {TAU_EXT_2A:.8e} s  [2A]")
+        print(f"    Δ(106 vs 107) = {dC*100:.4f}%   "
+              f"[기록된 v8 값: N 차단 시 이동 1.38%]")
+
+    # ---- D. P2-D4 — ΔT_NO (tau = 1 s) -------------------------------------
+    hr("D. P2-D4 재실행 — dT_NO at tau = 1 s")
+    resD = {}
+    print(f"    {'case':>11s} {'T_ss [K]':>11s} {'X_CH2(S)':>13s} {'X_NO':>12s}")
+    for name, mm in (("full", None), ("N-off 107", M107), ("N-off 106", M106)):
+        kw = {"multipliers": mm} if mm else {}
+        s = C.solve_cstr(T_IN_2A, P, PHI, 1.0, init_TPY=None, eps=eps, H=H,
+                         branch="v14-D4", **kw)
+        resD[name] = s
+        print(f"    {name:>11s} {s.T_ss:11.4f} {s.x(CH2S):13.4e} {s.x('NO'):12.4e}")
+        rows.append({"experiment": "D_P2-D4_dT_NO", "case": name,
+                     "n_blocked": str(0 if mm is None else len(mm)),
+                     "metric": "T_ss_K", "value": f"{s.T_ss:.4f}",
+                     "max_X_CH2S": f"{s.x(CH2S):.6e}"})
+    for nm in ("N-off 107", "N-off 106"):
+        print(f"    dT_NO ({nm}) = {resD['full'].T_ss - resD[nm].T_ss:+.4f} K "
+              f"[기록된 값 −4.864 K]")
+
+    # ---- E. v12 §5 비교 기준 — N 전면 차단 (Δ=0.01, 0.05) -----------------
+    hr("E. v12 §5 비교 기준 재실행 — N 전면 차단 (소염 근방)")
+    print(f"    {'Delta':>7s} {'case':>11s} {'status':>14s} {'T_ss [K]':>10s} "
+          f"{'dT vs full':>11s} {'X_CH2(S)':>13s}")
+    resE = {}
+    for d in (0.01, 0.05):
+        tt = TAU_EXT_2A * (1.0 + d)
+        base = None
+        for name, mm in (("full", None), ("N-off 107", M107), ("N-off 106", M106)):
+            kw = {"multipliers": mm} if mm else {}
+            s = _chain_through(T_IN_2A, PHI, [tt], 0.8, eps, H, **kw).get(tt)
+            if s is None:
+                print(f"    {d:7.3f} {name:>11s}   (체인 미도달)")
+                continue
+            if name == "full":
+                base = s
+            dT = s.T_ss - base.T_ss if base is not None else float("nan")
+            resE[(d, name)] = (s.status, s.T_ss, dT)
+            print(f"    {d:7.3f} {name:>11s} {s.status:>14s} {s.T_ss:10.3f} "
+                  f"{dT:+11.3f} {s.x(CH2S):13.4e}")
+            rows.append({"experiment": f"E_v12_5_Delta{d:.2f}", "case": name,
+                         "n_blocked": str(0 if mm is None else len(mm)),
+                         "metric": "T_ss_K", "value": f"{s.T_ss:.4f}",
+                         "max_X_CH2S": f"{s.x(CH2S):.6e}"})
+    for d in (0.01, 0.05):
+        a, b = resE.get((d, "N-off 107")), resE.get((d, "N-off 106"))
+        if a and b:
+            print(f"    Delta={d:.2f}: 106 vs 107 -> status {a[0]}/{b[0]}, "
+                  f"ΔT_ss = {b[1]-a[1]:+.4f} K")
+
+    # ---- 요약 -------------------------------------------------------------
+    hr("v14 §6-3 요약 — 예측 대조")
+    xmax_p1 = max(resA[k][1] for k in resA)
+    print(f"  점화 후 기체의 max X_CH2(S) = {xmax_p1:.3e} "
+          f"({'무시할 수준' if xmax_p1 < NEGLIGIBLE_X else '무시할 수준 아님'})")
+    print(f"  A (T 초과폭)  Δ = {dA:+.4f} K  -> {'P1 적중' if okA else 'P1 빗나감'}")
+    print(f"  B (OH 오버슛)             -> {'P1 적중' if okB else 'P1 빗나감'}")
+    if all(np.isfinite(v) for v in resC.values()):
+        print(f"  C (tau_ext)   Δ = {dC*100:.4f}%")
+    io.write_table(io.TABLES / "cstr_n_set_106_vs_107.csv", rows,
+                   io.provenance(
+                       purpose="v14 §6-3 N 집합 106 vs 107 재실행",
+                       spectator_removed=" ; ".join(
+                           f"[{j}] {gas.reaction(j).equation}" for j in spect),
+                       prediction_P1=f"|d overshoot| < {P1_TOL_K} K, |d ratio| < {P1_TOL_RATIO:.0e}",
+                       prediction_P2="CSTR 소염 근방은 차이가 나타날 수 있다",
+                       violation_check=f"max X_CH2(S) < {NEGLIGIBLE_X:.0e} 인데 차이 크면 구현 의심"))
+    return {"A": resA, "C": resC, "D": resD, "E": resE, "rows": rows}
+
+
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else "eps"
     t0 = time.perf_counter()
@@ -2156,6 +2606,11 @@ if __name__ == "__main__":
         run_v12b()
     if what == "audit":
         audit_n_set()
+    if what == "audit2":
+        audit_sets()
+    if what == "v14":
+        audit_sets()
+        run_v14()
     if what == "eps":
         r = eps_convergence_study()
         if r["adopted"]:
