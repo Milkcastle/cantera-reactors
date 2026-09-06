@@ -1,0 +1,4 @@
+﻿# timestamp=2026-09-07T00:20:29; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=8b45dae-dirty; purpose=v15 §4 소염 근방 CH2(S)/CH2 (창 + 궤적 최댓값); tau_s=8.28515520e-05; T_ss_K=1738.9140; verdict=직접 참여 — 소염 근방 창에서 CH2(S) 가 살아 있다
+species,tau_s,delta_over_tau_ext,X_window,X_max_trajectory,ratio_max_over_window,t_at_max_over_tau,T_ss_K,X_CH4
+CH2(S),8.28515520e-05,0.0500,2.919969e-06,2.978183e-06,1.0199,0.2978,1738.9140,2.129215e-03
+CH2,8.28515520e-05,0.0500,2.016706e-05,2.029033e-05,1.0061,0.6340,1738.9140,2.129215e-03

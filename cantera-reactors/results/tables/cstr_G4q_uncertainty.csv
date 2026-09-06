@@ -1,0 +1,4 @@
+﻿# timestamp=2026-09-07T00:23:57; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=8b45dae-dirty; purpose=P2-G4⁗ (iv) tau_turn 불확실도와 Delta_min; rule=Delta_min = max(1e-3, 100*u)
+fold,tau_turn_s,tau_turn_uncertainty,delta_min,delta_min_over_uncertainty,source
+extinction,7.8907182820e-05,3.404895e-06,1.000000e-03,293.69,find_tau_ext tol_rel=5e-06
+ignition,2.7565346725e-01,3.972549e-06,1.000000e-03,251.73,"H=3200 bisect tol=1e-06, Richardson 잔여 포함"

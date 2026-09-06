@@ -2591,6 +2591,423 @@ def run_v14() -> dict:
     return {"A": resA, "C": resC, "D": resD, "E": resE, "rows": rows}
 
 
+
+
+# ==========================================================================
+# v15 §4 — 소염 근방의 X_CH2(S) / X_CH2  (규율 §8.1: 창 값과 궤적 최댓값 둘 다)
+# ==========================================================================
+# **규율 §8.1 (v15 신설)**: "종 X의 농도가 작으면 반응 R은 무관하다" 형태의
+# (iv) 탐지법은 **측정 창에서의 농도**로 판정하고, **궤적 전체의 최댓값도 함께
+# 보고**한다. 둘이 크게 다르면 그 반응은 **경로를 통해 간접적으로 작용할 수
+# 있으므로 농도 논증만으로 배제하지 않는다.**
+#
+# v14 에서 이 구분을 하지 않아 예측 P1 이 빗나갔다. max X_CH2(S) = 2.85e-04 는
+# **점화 과도기**의 값이고, T 초과폭과 tau_r 은 **점화 이후** 창에서 측정된다.
+
+
+def _trace_cstr(T_in: float, phi: float, tau: float, init_TPY, eps: float,
+                H: float, species: tuple = ("CH2(S)", "CH2"),
+                **kw) -> dict:
+    """CSTR 을 지평까지 적분하며 지정 종의 **궤적 최댓값**과 **종점(창) 값**을 낸다."""
+    b = C.build_cstr(T_in, P, phi, tau, init_TPY=init_TPY, **kw)
+    net, ph = b["net"], b["reactor"].phase
+    if kw.get("multipliers"):
+        for j, lam in kw["multipliers"].items():
+            b["gas"].set_multiplier(float(lam), int(j))
+    idx = {s: ph.species_index(s) for s in species}
+    mx = {s: float(ph.X[i]) for s, i in idx.items()}
+    t_at = {s: 0.0 for s in species}
+    t_end = H * tau
+    while net.time < t_end:
+        net.step()
+        for s, i in idx.items():
+            v = float(ph.X[i])
+            if v > mx[s]:
+                mx[s], t_at[s] = v, net.time
+    win = {s: float(ph.X[i]) for s, i in idx.items()}
+    return {"max": mx, "t_at_max": t_at, "window": win, "T_ss": float(ph.T),
+            "t_end": t_end}
+
+
+def ch2s_at_extinction() -> dict:
+    """v15 §4 — 소염 근방(Delta=0.05) 정상해에서 CH2(S)/CH2 를 잰다. 1 solve."""
+    eps, H = settings.ADOPTED_EPS, settings.ADOPTED_H
+    hr("v15 §4 — 소염 근방의 X_CH2(S) / X_CH2 (창 값 + 궤적 최댓값)")
+    tt = TAU_EXT_2A * 1.05          # [141] 효과를 잰 바로 그 지점
+    print(f"  조건: T_in=300 K, phi=1, 1 atm, tau = {tt:.8e} s (Delta=0.05)")
+    print("  이 지점이 v14 E 에서 106 vs 107 차이(+3.32 K)가 나온 곳이다.\n")
+    ch = _chain_through(T_IN_2A, PHI, [tt], 0.8, eps, H)
+    s = ch.get(tt)
+    if s is None or s.status != C.STATUS_LIT:
+        print(f"  체인 미도달 또는 non-lit ({s.status if s else '-'})")
+        return {}
+    # 창(정상해) 값은 continuation 결과 그대로. 궤적 최댓값은 그 이전 상태에서
+    # 다시 적분해 얻는다 (연속법의 마지막 스텝을 추적).
+    prev = None
+    for tau0 in (tt / 0.8,):
+        prev = _chain_through(T_IN_2A, PHI, [tau0], 0.8, eps, H).get(tau0)
+    init = (prev.T_ss, prev.P_ss, prev.Y) if prev and prev.status == C.STATUS_LIT else None
+    tr = _trace_cstr(T_IN_2A, PHI, tt, init, eps, H)
+    print(f"    {'종':>8s} {'창(정상해)':>14s} {'궤적 최댓값':>14s} "
+          f"{'최댓값/창':>10s} {'t(최댓값)/tau':>13s}")
+    rows = []
+    for sp in ("CH2(S)", "CH2"):
+        w, m = tr["window"][sp], tr["max"][sp]
+        print(f"    {sp:>8s} {w:14.4e} {m:14.4e} {m/w:10.2f} "
+              f"{tr['t_at_max'][sp]/tt:13.2f}")
+        rows.append({"species": sp, "tau_s": f"{tt:.8e}",
+                     "delta_over_tau_ext": "0.0500",
+                     "X_window": f"{w:.6e}", "X_max_trajectory": f"{m:.6e}",
+                     "ratio_max_over_window": f"{m/w:.4f}",
+                     "t_at_max_over_tau": f"{tr['t_at_max'][sp]/tt:.4f}",
+                     "T_ss_K": f"{s.T_ss:.4f}", "X_CH4": f"{s.x('CH4'):.6e}"})
+    print(f"\n    비교: T_ss = {s.T_ss:.3f} K, X_CH4 = {s.x('CH4'):.4e} (불완전 연소)")
+    print(f"    비교: CSTR tau=1 s 의 X_CH2(S) = 1.49e-09 (완전 연소, v14 D)")
+    print(f"    비교: phi=1.5 배치 궤적 최댓값 = 2.85e-04 (점화 과도기, v14 A)")
+    w = tr["window"]["CH2(S)"]
+    verdict = ("직접 참여 — 소염 근방 창에서 CH2(S) 가 살아 있다"
+               if w > 1e-9 else
+               "경로 의존 — 창에서는 무시할 수준이므로 간접 작용이다")
+    print(f"\n  **판정: {verdict}**")
+    print(f"  어느 쪽이든 §8.1 규칙(창 값과 궤적 최댓값을 함께 본다)이 필요했음을 확인한다.")
+    io.write_table(io.TABLES / "cstr_ch2s_near_extinction.csv", rows,
+                   io.provenance(purpose="v15 §4 소염 근방 CH2(S)/CH2 (창 + 궤적 최댓값)",
+                                 tau_s=f"{tt:.8e}", T_ss_K=f"{s.T_ss:.4f}",
+                                 verdict=verdict))
+    return {"window": w, "max": tr["max"]["CH2(S)"], "verdict": verdict}
+
+
+# ==========================================================================
+# v15 §9-2 / v13 §2 — P2-G4⁗ (P2-G4‴ / G4‴b 통합 대체)
+# ==========================================================================
+# **3항 모형** — 접선분기점 근방의 정상해는 특이항과 정칙항의 합이 정확한 형태다.
+#
+#     T_ss(tau) = T_f -+ A*Delta^p -+ B*Delta,   Delta = |tau - tau_turn|/tau_turn
+#
+#   소염 분기(tau > tau_ext, 점화 분기 위):  T_ss = T_f + A*Delta^p + B*Delta
+#   점화 분기(tau < tau_ign, 냉분기 위):     T_ss = T_f - A*Delta^p - B*Delta
+#
+# 자유 파라미터 T_f, A, B, p. **tau_turn 은 이분법에서 독립적으로 얻은 값을 쓰고
+# 회귀에 넣지 않는다** (⑥-(ii)).
+#
+# 규율 ⑥
+#  (i)   실패 모드: 어느 한쪽에서 p 가 범위 밖이거나, **대조군(소염)에서 2항
+#        결과(p = 0.5007)와 p 가 0.05 넘게 어긋남** -> 4파라미터 회귀 불안정
+#        -> **모형 자체를 기각한다**
+#  (ii)  독립성: tau_turn 은 이진 이분법(lit/extinguished 판정, T_ss 도약 검출)
+#        에서 오고 회귀에 자유 파라미터로 들어가지 않는다
+#  (iii) 구별력: saddle-node p=0.5 / transcritical p=1 / cusp p=1/3.
+#        그리고 **대조군이 4파라미터 회귀의 안정성 자체를 판별한다**
+#  (iv)  전제: Delta_min 이 tau_turn 의 상대 불확실도보다 **최소 100배** 클 것.
+#        위반 탐지 = u(tau_turn) 을 CSV 에 기록하고 비를 계산해 보고한다.
+#        **Delta_min = max(1e-3, 100*u) 로 잡는다 — 실행 전 고정된 규칙이다.**
+#  (v)   하류 정합성: tau_turn 정밀도 요구는 Delta_min=1e-3 에서 1e-5.
+#        소염은 tol_rel 을 5e-6 으로, 점화는 지평 절단 잔차를 실측해 쓴다.
+#
+# **⑦(b) 상한 1 사이클.** 실패하면 FAIL 로 확정하고 종결한다.
+# 창을 다시 조정하거나 항을 더 추가하지 않는다.
+G4Q_P_RANGE = (0.35, 0.65)
+G4Q_R2_MIN = 0.99
+G4Q_B_RATIO_MAX = 0.05        # 소염 쪽 gate: Delta_max 에서 B 항 기여 < 5%
+G4Q_CONTROL_P_REF = 0.5007    # v11 2항 모형 결과
+G4Q_CONTROL_TOL = 0.05
+G4Q_UNCERT_FACTOR = 100.0
+G4Q_DELTA_MAX = 1e-1
+G4Q_NPTS = 10
+EXT_TOL_REL = 5e-6            # ⑥-(v): Delta_min=1e-3 의 1/100 보다 작게
+H_FOLD_HI = 3200.0            # tau_ign 지평 절단 잔차 실측용
+
+
+def _fit3(D, T, sign: float):
+    """T = T_f + sign*(A*D^p + B*D). sign=+1 소염 분기, -1 점화 분기."""
+    from scipy.optimize import curve_fit
+
+    def f(x, Tf, A, B, p):
+        return Tf + sign * (A * x ** p + B * x)
+    p0 = [T[np.argmin(D)] , abs(T.max() - T.min()), 0.0, 0.5]
+    po, _ = curve_fit(f, D, T, p0=p0, maxfev=800000)
+    r = T - f(D, *po)
+    r2 = 1 - float(r @ r) / float(((T - T.mean()) ** 2).sum())
+    return po, r2
+
+
+def p2_g4q() -> dict:
+    eps, H = settings.ADOPTED_EPS, settings.ADOPTED_H
+    hr("P2-G4⁗ — 3항 모형 (소염 = 대조군, 점화 = 본 대상). ⑦(b) 상한 1 사이클")
+    print("  모형: T_ss = T_f -+ (A*Delta^p + B*Delta),  tau_turn 은 이분법 값 고정")
+    print(f"  gate: p in [{G4Q_P_RANGE[0]}, {G4Q_P_RANGE[1]}], R2 > {G4Q_R2_MIN}")
+    print(f"        소염(대조군) 추가: Delta_max 에서 B 항 기여 < {G4Q_B_RATIO_MAX*100:.0f}%")
+    print(f"        **모형 기각 조건**: 대조군 p 가 2항 결과 {G4Q_CONTROL_P_REF}"
+          f" 에서 {G4Q_CONTROL_TOL} 넘게 어긋남")
+    print(f"  (iv) Delta_min = max(1e-3, {G4Q_UNCERT_FACTOR:.0f}*u(tau_turn)) — 실행 전 고정\n")
+    out, rows, urows = {}, [], []
+
+    # ---- 소염 접선분기점: tau_turn 과 불확실도 ------------------------------
+    hr("P2-G4⁗-ext (대조군) — 소염 접선분기점")
+    ex = C.find_tau_ext(T_IN_2A, P, PHI, eps, H, tau_start=1.0,
+                        tol_rel=EXT_TOL_REL)
+    te = ex.tau_ext
+    u_ext = float(ex.rel_width)
+    dmin_e = max(1e-3, G4Q_UNCERT_FACTOR * u_ext)
+    print(f"  tau_ext = {te:.10e} s  (tol_rel={EXT_TOL_REL:.0e}, "
+          f"브래킷 상대폭 u = {u_ext:.3e}, {ex.n_bisect} 스텝)")
+    print(f"  (iv) Delta_min / u = {dmin_e/u_ext:.1f}  -> Delta_min = {dmin_e:.3e}")
+    urows.append({"fold": "extinction", "tau_turn_s": f"{te:.10e}",
+                  "tau_turn_uncertainty": f"{u_ext:.6e}",
+                  "delta_min": f"{dmin_e:.6e}",
+                  "delta_min_over_uncertainty": f"{dmin_e/u_ext:.2f}",
+                  "source": f"find_tau_ext tol_rel={EXT_TOL_REL:.0e}"})
+    De = np.logspace(np.log10(dmin_e), np.log10(G4Q_DELTA_MAX), G4Q_NPTS)
+    tg = [te * (1.0 + d) for d in De]
+    got = _chain_through(T_IN_2A, PHI, tg, 0.8, eps, H)
+    print(f"\n    {'Delta':>10s} {'tau [s]':>16s} {'status':>13s} {'T_ss [K]':>11s}")
+    Du, Tu = [], []
+    for d, tt in zip(De, tg):
+        s = got.get(tt)
+        if s is None or s.status != C.STATUS_LIT:
+            print(f"    {d:10.3e} {tt:16.8e}   ({s.status if s else '미도달'})")
+            continue
+        print(f"    {d:10.3e} {tt:16.8e} {s.status:>13s} {s.T_ss:11.4f}")
+        Du.append(d); Tu.append(s.T_ss)
+        rows.append({"fold": "extinction", "Delta": f"{d:.6e}",
+                     "tau_s": f"{tt:.10e}", "status": s.status,
+                     "T_ss": f"{s.T_ss:.5f}"})
+    Du, Tu = np.array(Du), np.array(Tu)
+    pe = r2e = Be = Ae = ratio_e = float("nan")
+    ok_e = model_ok = False
+    if len(Du) >= 6:
+        try:
+            (Tf, Ae, Be, pe), r2e = _fit3(Du, Tu, +1.0)
+            dmax = Du.max()
+            ratio_e = abs(Be * dmax) / (Ae * dmax ** pe)
+            ok_e = (G4Q_P_RANGE[0] <= pe <= G4Q_P_RANGE[1] and r2e > G4Q_R2_MIN
+                    and ratio_e < G4Q_B_RATIO_MAX)
+            model_ok = abs(pe - G4Q_CONTROL_P_REF) <= G4Q_CONTROL_TOL
+            print(f"\n  3항 회귀: T_f = {Tf:.4f} K, A = {Ae:.4f}, B = {Be:+.4f}, "
+                  f"**p = {pe:.4f}**, R2 = {r2e:.6f}")
+            print(f"  B 항 기여 @ Delta_max={dmax:.3e}: "
+                  f"{ratio_e*100:.2f}%  (기준 < {G4Q_B_RATIO_MAX*100:.0f}%)")
+            print(f"  [P2-G4⁗-ext] -> {'PASS' if ok_e else 'FAIL'}")
+            print(f"\n  **모형 안정성 (대조군의 본래 목적)**")
+            print(f"    2항 모형 p = {G4Q_CONTROL_P_REF} vs 3항 모형 p = {pe:.4f}, "
+                  f"차 {abs(pe-G4Q_CONTROL_P_REF):.4f} (허용 {G4Q_CONTROL_TOL})")
+            print(f"    -> {'추가 파라미터가 좋은 경우를 왜곡하지 않는다. 모형 채택.' if model_ok else '**4파라미터 회귀가 불안정하다 — 모형 자체를 기각한다.**'}")
+        except Exception as e:                                  # noqa: BLE001
+            print(f"\n  회귀 실패: {type(e).__name__}: {e}")
+
+    # ---- 점화 접선분기점: tau_turn 과 지평 절단 잔차 실측 -------------------
+    hr("P2-G4⁗-ign — 점화 접선분기점 (T_in = 1000 K)")
+    global IGN_BISECT_TOL
+    keep = IGN_BISECT_TOL
+    IGN_BISECT_TOL = IGN_BISECT_TOL_TIGHT
+    ti = {}
+    try:
+        for Hx in (1600.0, H_FOLD_HI):
+            c0 = _chain_up_through(T_IN_2B, PHI, [BR_2B[0]], RATIO_2B, eps, Hx)
+            s0 = c0.get(BR_2B[0])
+            if s0 is None or s0.status != C.STATUS_COLD:
+                print(f"    H={Hx:6.0f}: 브래킷 하단이 냉분기가 아니다 -> 건너뜀")
+                continue
+            r = find_tau_ign(eps, Hx, BR_2B, (s0.T_ss, s0.P_ss, s0.Y), s0.T_ss,
+                             verbose=False)
+            ti[Hx] = r
+            print(f"    H={Hx:6.0f}*tau -> tau_ign = {r['tau_ign']:.10e} s "
+                  f"(브래킷 폭 {r['rel_width']:.2e})")
+    finally:
+        IGN_BISECT_TOL = keep
+    if len(ti) < 2:
+        print("  tau_ign 불확실도 판정 불가 -> P2-G4⁗-ign FAIL")
+        return {"ext": ok_e, "model_ok": model_ok}
+    Hs = sorted(ti)
+    tign = ti[Hs[-1]]["tau_ign"]
+    d_last = abs(ti[Hs[-1]]["tau_ign"] - ti[Hs[0]]["tau_ign"]) / tign
+    # v12b 의 H=800->1600 차분 2.383e-05 대비 이번 1600->3200 차분으로 비를 낸다
+    rr = d_last / 2.383e-05 if d_last > 0 else 0.0
+    tail = d_last * rr / (1 - rr) if 0 < rr < 1 else d_last
+    u_ign = float(max(ti[Hs[-1]]["rel_width"], d_last + tail))
+    dmin_i = max(1e-3, G4Q_UNCERT_FACTOR * u_ign)
+    print(f"\n  지평 절단 잔차: |tau_ign(3200) - tau_ign(1600)|/tau = {d_last:.3e}")
+    print(f"    직전 차분(800->1600) 2.383e-05 대비 비 r = {rr:.3f}, "
+          f"Richardson 잔여 {tail:.3e}")
+    print(f"  u(tau_ign) = {u_ign:.3e}  (브래킷 폭 {ti[Hs[-1]]['rel_width']:.2e} 과 큰 쪽)")
+    print(f"  (iv) Delta_min = max(1e-3, 100*u) = {dmin_i:.3e}, "
+          f"Delta_min/u = {dmin_i/u_ign:.1f}")
+    urows.append({"fold": "ignition", "tau_turn_s": f"{tign:.10e}",
+                  "tau_turn_uncertainty": f"{u_ign:.6e}",
+                  "delta_min": f"{dmin_i:.6e}",
+                  "delta_min_over_uncertainty": f"{dmin_i/u_ign:.2f}",
+                  "source": f"H={H_FOLD_HI:.0f} bisect tol={IGN_BISECT_TOL_TIGHT:.0e}, "
+                            f"Richardson 잔여 포함"})
+    Di = np.logspace(np.log10(dmin_i), np.log10(G4Q_DELTA_MAX), G4Q_NPTS)
+    tgi = [tign * (1.0 - d) for d in Di]
+    goti = _chain_up_through(T_IN_2B, PHI, tgi, RATIO_2B, eps, 1600.0)
+    print(f"\n    {'Delta':>10s} {'tau [s]':>16s} {'status':>13s} {'T_ss [K]':>11s}")
+    Dv, Tv = [], []
+    for d, tt in zip(Di, tgi):
+        s = goti.get(tt)
+        if s is None or s.status not in _UPOK:
+            print(f"    {d:10.3e} {tt:16.8e}   ({s.status if s else '미도달'})")
+            continue
+        print(f"    {d:10.3e} {tt:16.8e} {s.status:>13s} {s.T_ss:11.4f}")
+        Dv.append(d); Tv.append(s.T_ss)
+        rows.append({"fold": "ignition", "Delta": f"{d:.6e}",
+                     "tau_s": f"{tt:.10e}", "status": s.status,
+                     "T_ss": f"{s.T_ss:.5f}"})
+    Dv, Tv = np.array(Dv), np.array(Tv)
+    pi_ = r2i = Bi = Ai = ratio_i = float("nan")
+    ok_i = False
+    if len(Dv) >= 6:
+        try:
+            (Tfi, Ai, Bi, pi_), r2i = _fit3(Dv, Tv, -1.0)
+            dmax = Dv.max()
+            ratio_i = abs(Bi * dmax) / (Ai * dmax ** pi_)
+            ok_i = (G4Q_P_RANGE[0] <= pi_ <= G4Q_P_RANGE[1] and r2i > G4Q_R2_MIN)
+            print(f"\n  3항 회귀: T_f = {Tfi:.4f} K, A = {Ai:.4f}, B = {Bi:+.4f}, "
+                  f"**p = {pi_:.4f}**, R2 = {r2i:.6f}")
+            print(f"  B 항 기여 @ Delta_max={dmax:.3e}: {ratio_i*100:.2f}%")
+            print(f"  [P2-G4⁗-ign] -> {'PASS' if ok_i else 'FAIL'}")
+            print(f"  (참고) 2항 모형에서는 p = 0.3399, R2 = 0.999681 로 FAIL 이었다")
+        except Exception as e:                                  # noqa: BLE001
+            print(f"\n  회귀 실패: {type(e).__name__}: {e}")
+
+    # ---- P2-D7 -------------------------------------------------------------
+    hr("P2-D7 (diagnostic) — 두 접선분기점의 정칙항 기여 비교")
+    print(f"    {'분기':>10s} {'A [K]':>10s} {'B [K]':>10s} {'p':>8s} "
+          f"{'B*Dmax/(A*Dmax^p)':>19s}")
+    print(f"    {'소염':>10s} {Ae:10.4f} {Be:+10.4f} {pe:8.4f} {ratio_e*100:18.2f}%")
+    print(f"    {'점화':>10s} {Ai:10.4f} {Bi:+10.4f} {pi_:8.4f} {ratio_i*100:18.2f}%")
+    if np.isfinite(ratio_e) and np.isfinite(ratio_i) and ratio_e > 0:
+        print(f"\n    점화/소염 정칙항 비 = {ratio_i/ratio_e:.1f}배")
+    print(f"    특이항 진폭 A: 소염 {Ae:.2f} K vs 점화 {Ai:.2f} K "
+          f"({Ae/Ai:.0f}배)" if np.isfinite(Ai) and Ai > 0 else "")
+
+    hr("P2-G4⁗ 판정")
+    print(f"  모형 안정성 (대조군)  : {'채택' if model_ok else '**모형 기각**'}")
+    print(f"  P2-G4⁗-ext (소염)     : p = {pe:.4f}, R2 = {r2e:.6f}, "
+          f"B기여 {ratio_e*100:.2f}%  -> {'PASS' if ok_e else 'FAIL'}")
+    print(f"  P2-G4⁗-ign (점화)     : p = {pi_:.4f}, R2 = {r2i:.6f}  "
+          f"-> {'PASS' if ok_i else 'FAIL'}")
+    print(f"  **⑦(b) 상한 1 사이클 — 여기서 확정하고 종결한다.**")
+    io.write_table(io.TABLES / "cstr_G4q_shape.csv", rows,
+                   io.provenance(purpose="P2-G4⁗ 3항 모형 회귀 자료점",
+                                 model="T_ss = T_f -+ (A*Delta^p + B*Delta)",
+                                 tau_ext_s=f"{te:.10e}", tau_ign_s=f"{tign:.10e}",
+                                 p_ext=f"{pe:.6f}", p_ign=f"{pi_:.6f}",
+                                 B_term_ratio_ext=f"{ratio_e:.6f}",
+                                 B_term_ratio_ign=f"{ratio_i:.6f}",
+                                 model_accepted="1" if model_ok else "0"))
+    io.write_table(io.TABLES / "cstr_G4q_uncertainty.csv", urows,
+                   io.provenance(purpose="P2-G4⁗ (iv) tau_turn 불확실도와 Delta_min",
+                                 rule=f"Delta_min = max(1e-3, {G4Q_UNCERT_FACTOR:.0f}*u)"))
+    return {"p_ext": pe, "r2_ext": r2e, "B_ratio_ext": ratio_e, "ext_pass": ok_e,
+            "p_ign": pi_, "r2_ign": r2i, "B_ratio_ign": ratio_i, "ign_pass": ok_i,
+            "model_ok": model_ok, "tau_ext": te, "tau_ign": tign}
+
+
+# ==========================================================================
+# v15 §7 — phi 스윕 + P2-D8 (Phase 1 과의 유일한 정량 연결)
+# ==========================================================================
+PHI_LIST = (0.5, 0.7, 1.0, 1.3)
+# Phase 1 ignition_sweep.csv 에서 읽은 tau_1(phi) @ T0=1600 K, 1 atm, 정적 V
+TAU1_1600K = {0.5: 3.870792e-04, 0.7: 4.091016e-04,
+              1.0: 4.422464e-04, 1.3: 4.744968e-04, 1.5: 4.956193e-04}
+
+
+def phi_sweep() -> dict:
+    eps, H = settings.ADOPTED_EPS, settings.ADOPTED_H
+    hr("v15 §7 — phi 스윕: tau_ext(phi)  (T_in=300 K, 1 atm, tol_rel=5e-5)")
+    rows = {}
+    print(f"    {'phi':>6s} {'tau_ext [s]':>16s} {'브래킷폭':>10s} "
+          f"{'T_ss@1.05':>11s} {'X_NO@1.05':>12s} {'vs phi=1':>10s}")
+    res = {}
+    for ph_ in PHI_LIST:
+        ex = C.find_tau_ext(T_IN_2A, P, ph_, eps, H, tau_start=1.0, tol_rel=5e-5)
+        s = _chain_through(T_IN_2A, ph_, [ex.tau_ext * 1.05], 0.8, eps, H).get(
+            ex.tau_ext * 1.05)
+        res[ph_] = (ex.tau_ext, ex.rel_width, s)
+    t1 = res[1.0][0]
+    for ph_ in PHI_LIST:
+        te, w, s = res[ph_]
+        print(f"    {ph_:6.2f} {te:16.8e} {w:10.2e} "
+              f"{(s.T_ss if s else float('nan')):11.3f} "
+              f"{(s.x('NO') if s and s.status == C.STATUS_LIT else float('nan')):12.4e} "
+              f"{te/t1:10.4f}")
+        rows[ph_] = {"phi": f"{ph_:.2f}", "tau_ext_phi": f"{te:.8e}",
+                     "bracket_rel_width": f"{w:.3e}",
+                     "tau_ext_over_phi1": f"{te/t1:.6f}",
+                     "T_ss_at_1.05tau_ext": f"{s.T_ss:.4f}" if s else "",
+                     "X_NO_at_1.05tau_ext":
+                         f"{s.x('NO'):.6e}" if s and s.status == C.STATUS_LIT else "",
+                     "tau1_phi_1600K": f"{TAU1_1600K[ph_]:.6e}"}
+    # 실무 해석
+    r05 = res[0.5][0] / t1
+    print(f"\n  **실무 해석**: tau_ext(0.5)/tau_ext(1.0) = {r05:.4f}")
+    print(f"    희박(phi=0.5)으로 가면 소염 체류시간이 {r05:.2f}배가 된다 —")
+    print(f"    {'같은 반응기에서 희박화의 여유가 줄어든다' if r05 > 1 else '같은 반응기에서 희박화 여유가 늘어난다'}.")
+    print(f"    Phase 4 에서 NOx 저감을 위해 희박하게 갈 때 **얼마나 갈 수 있는지의 상한**이 이 숫자다.")
+
+    # ---- P2-D8 -------------------------------------------------------------
+    hr("P2-D8 (diagnostic) — tau_ext(phi) vs Phase 1 tau_1(phi) @ 1600 K, 1 atm")
+    print("  둘 다 화학 시간척도를 재는 양이다. **순위와 최솟값 위치만 비교한다** —")
+    print("  CSTR 은 T_ss 가 phi 에 따라 변하고 Phase 1 은 T0 고정이므로")
+    print("  정확한 일치는 기대하지 않는다 (v15 §7).\n")
+    print(f"    {'phi':>6s} {'tau_ext [s]':>15s} {'순위':>5s} "
+          f"{'tau_1(1600K) [s]':>17s} {'순위':>5s} {'정규화 tau_ext':>14s} "
+          f"{'정규화 tau_1':>13s}")
+    te_l = [res[p_][0] for p_ in PHI_LIST]
+    t1_l = [TAU1_1600K[p_] for p_ in PHI_LIST]
+    rk_e = {p_: sorted(PHI_LIST, key=lambda q: res[q][0]).index(p_) + 1
+            for p_ in PHI_LIST}
+    rk_1 = {p_: sorted(PHI_LIST, key=lambda q: TAU1_1600K[q]).index(p_) + 1
+            for p_ in PHI_LIST}
+    for p_ in PHI_LIST:
+        print(f"    {p_:6.2f} {res[p_][0]:15.6e} {rk_e[p_]:5d} "
+              f"{TAU1_1600K[p_]:17.6e} {rk_1[p_]:5d} "
+              f"{res[p_][0]/min(te_l):14.4f} {TAU1_1600K[p_]/min(t1_l):13.4f}")
+        rows[p_]["rank_tau_ext"] = str(rk_e[p_])
+        rows[p_]["rank_tau1"] = str(rk_1[p_])
+    amin_e = min(PHI_LIST, key=lambda q: res[q][0])
+    amin_1 = min(PHI_LIST, key=lambda q: TAU1_1600K[q])
+    same_rank = all(rk_e[p_] == rk_1[p_] for p_ in PHI_LIST)
+    print(f"\n    최솟값 위치: tau_ext -> phi = {amin_e},  tau_1 -> phi = {amin_1}  "
+          f"-> {'일치' if amin_e == amin_1 else '**불일치**'}")
+    print(f"    순위 전체 일치 여부: {'일치' if same_rank else '**불일치**'}")
+    if amin_e != amin_1 or not same_rank:
+        print("    -> 닮지 않았다. 그것이 결과다 (v15 §7). 아래에 해석을 적는다.")
+    io.write_table(io.TABLES / "cstr_phi_sweep.csv",
+                   [rows[p_] for p_ in PHI_LIST],
+                   io.provenance(purpose="v15 §7 phi 스윕 tau_ext(phi) + P2-D8",
+                                 T_in_K="300", P_atm="1", tol_rel="5e-5",
+                                 phase1_source="ignition_sweep.csv T0=1600 K, 1 atm, constant=V",
+                                 argmin_tau_ext=f"{amin_e}",
+                                 argmin_tau1=f"{amin_1}",
+                                 rank_agreement="1" if same_rank else "0"))
+    return {"res": {k: v[0] for k, v in res.items()},
+            "argmin_ext": amin_e, "argmin_tau1": amin_1,
+            "rank_agree": same_rank, "ratio_05_over_1": r05}
+
+
+def run_v15() -> dict:
+    o = {}
+    o["ch2s"] = ch2s_at_extinction()
+    o["g4q"] = p2_g4q()
+    o["phi"] = phi_sweep()
+    hr("v15 요약")
+    g = o["g4q"]
+    print(f"  §4 소염 근방 CH2(S): 창 {o['ch2s'].get('window', float('nan')):.3e}, "
+          f"궤적 최댓값 {o['ch2s'].get('max', float('nan')):.3e}")
+    print(f"  P2-G4⁗ 모형 안정성 : {'채택' if g.get('model_ok') else '기각'}")
+    print(f"  P2-G4⁗-ext         : p = {g.get('p_ext', float('nan')):.4f} "
+          f"-> {'PASS' if g.get('ext_pass') else 'FAIL'}")
+    print(f"  P2-G4⁗-ign         : p = {g.get('p_ign', float('nan')):.4f} "
+          f"-> {'PASS' if g.get('ign_pass') else 'FAIL'}")
+    print(f"  phi 스윕 tau_ext(0.5)/tau_ext(1.0) = "
+          f"{o['phi'].get('ratio_05_over_1', float('nan')):.4f}")
+    print(f"  P2-D8 최솟값 위치 일치: "
+          f"{o['phi'].get('argmin_ext')} vs {o['phi'].get('argmin_tau1')}")
+    return o
+
+
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else "eps"
     t0 = time.perf_counter()
@@ -2611,6 +3028,8 @@ if __name__ == "__main__":
     if what == "v14":
         audit_sets()
         run_v14()
+    if what == "v15":
+        run_v15()
     if what == "eps":
         r = eps_convergence_study()
         if r["adopted"]:

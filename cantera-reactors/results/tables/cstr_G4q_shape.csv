@@ -1,0 +1,22 @@
+﻿# timestamp=2026-09-07T00:23:57; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=8b45dae-dirty; purpose=P2-G4⁗ 3항 모형 회귀 자료점; model=T_ss = T_f -+ (A*Delta^p + B*Delta); tau_ext_s=7.8907182820e-05; tau_ign_s=2.7565346725e-01; p_ext=0.512315; p_ign=0.461740; B_term_ratio_ext=0.024852; B_term_ratio_ign=0.205984; model_accepted=1
+fold,Delta,tau_s,status,T_ss
+extinction,1.000000e-03,7.8986090003e-05,lit,1713.01634
+extinction,1.668101e-03,7.9038807934e-05,lit,1714.24925
+extinction,2.782559e-03,7.9126746744e-05,lit,1715.84356
+extinction,4.641589e-03,7.9273437519e-05,lit,1717.90672
+extinction,7.742637e-03,7.9518132480e-05,lit,1720.57802
+extinction,1.291550e-02,7.9926308276e-05,lit,1724.03760
+extinction,2.154435e-02,8.0607186540e-05,lit,1728.51715
+extinction,3.593814e-02,8.1742959938e-05,lit,1734.31144
+extinction,5.994843e-02,8.3637544154e-05,lit,1741.78794
+extinction,1.000000e-01,8.6797901102e-05,lit,1751.38882
+ignition,1.000000e-03,2.7537781378e-01,cold_steady,1002.83504
+ignition,1.668101e-03,2.7519364955e-01,cold_steady,1002.76329
+ignition,2.782559e-03,2.7488644510e-01,cold_steady,1002.67297
+ignition,4.641589e-03,2.7437399719e-01,cold_steady,1002.56013
+ignition,7.742637e-03,2.7351918256e-01,cold_steady,1002.42046
+ignition,1.291550e-02,2.7209326582e-01,cold_steady,1002.24969
+ignition,2.154435e-02,2.6971469333e-01,cold_steady,1002.04420
+ignition,3.593814e-02,2.6574699528e-01,cold_steady,1001.80202
+ignition,5.994843e-02,2.5912847603e-01,cold_steady,1001.52421
+ignition,1.000000e-01,2.4808812052e-01,cold_steady,1001.21672
