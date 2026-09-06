@@ -2039,6 +2039,108 @@ def run_v12b() -> dict:
             "pass": g4b_ok, "tau_ign_4param": tign4}
 
 
+
+
+# ==========================================================================
+# v13 §1 / 규율 §5-6 — 반응 집합은 **화학량론에서** 정의한다
+# ==========================================================================
+# **규율 §5-6 (v13 신설)**: 반응 집합을 이름이나 문자열/원소 포함 여부로
+# 정의하지 않는다. 화학량론에서 유도하고, 정의를 코드 주석에 수식으로 쓰며,
+# 집합의 원소를 반응식과 함께 출력해 사람이 확인할 수 있게 한다.
+#
+# **정의**
+#   N 함유종 집합            S_N = { s : n_N(s) > 0 }
+#   반응 j 의 N 순 화학량론   dnu_N(j) = sum_{s in S_N} | nu_s^prod(j) - nu_s^react(j) |
+#
+#   j 가 **질소 화학**이다   <=>  dnu_N(j) > 0
+#   j 가 **관망자(spectator)** <=>  (S_N 과 만나지만) dnu_N(j) == 0
+#
+# v6..v12 가 쓴 낡은 정의는 "반응식에 N 함유종이 등장하는가" 였고, 이는
+# 관망자를 걸러내지 못한다. 대표적 위험 사례:
+#     H + O2 + N2 <=> HO2 + N2      (nu(N2) = 0)
+# 이것은 질소 화학이 아니라 H/O 계의 **핵심 연쇄 종결 단계**이며, N2 가 혼합물의
+# 70% 이므로 충돌자별 분리 방식에서 종결의 큰 몫을 담당한다.
+NUMERIC_NU_TOL = 1e-12
+
+
+def n_containing_species(gas: ct.Solution) -> set:
+    return {s for s in gas.species_names
+            if gas.species(s).composition.get("N", 0) > 0}
+
+
+def dnu_N(gas: ct.Solution, j: int) -> float:
+    """반응 j 의 N 함유종 순 화학량론 계수 총합 (위 수식 그대로)."""
+    S_N = n_containing_species(gas)
+    rr = gas.reaction(j).reactants
+    pp = gas.reaction(j).products
+    return sum(abs(float(pp.get(s, 0.0)) - float(rr.get(s, 0.0))) for s in S_N)
+
+
+def n_chemistry_reactions(gas: ct.Solution) -> list[int]:
+    """**올바른 정의**: dnu_N > 0 인 반응만 질소 화학이다."""
+    return [j for j in range(gas.n_reactions)
+            if dnu_N(gas, j) > NUMERIC_NU_TOL]
+
+
+def n_touching_reactions(gas: ct.Solution) -> list[int]:
+    """**낡은 정의** (v6..v12): 반응식에 N 함유종이 등장하기만 하면 포함."""
+    S_N = n_containing_species(gas)
+    return [j for j in range(gas.n_reactions)
+            if (set(gas.reaction(j).reactants) |
+                set(gas.reaction(j).products)) & S_N]
+
+
+def audit_n_set() -> dict:
+    """v13 §1 감사. **계산(적분) 없음 — 목록 확인만.**"""
+    hr("v13 §1 감사 — 절단 집합의 정의 (계산 없음, 목록 확인만)")
+    gas = ct.Solution("gri30.yaml")
+    S_N = n_containing_species(gas)
+    old = n_touching_reactions(gas)
+    new = n_chemistry_reactions(gas)
+    spect = [j for j in old if j not in set(new)]
+
+    print(f"  메커니즘: gri30.yaml, {gas.n_species} 종 / {gas.n_reactions} 반응")
+    print(f"  N 함유종 S_N ({len(S_N)}개): {', '.join(sorted(S_N))}")
+    print(f"\n  낡은 정의 (N 함유종이 반응식에 등장)      : {len(old)} 반응")
+    print(f"  올바른 정의 (dnu_N > 0, 질소 화학)         : {len(new)} 반응")
+    print(f"  **관망자 (dnu_N = 0)**                     : {len(spect)} 반응")
+
+    print("\n  [1] 절단됐던 107개 전체 목록 (인덱스 / dnu_N / 반응식)")
+    for j in old:
+        d = dnu_N(gas, j)
+        flag = "  <== 관망자" if d <= NUMERIC_NU_TOL else ""
+        print(f"    [{j:3d}]  dnu_N={d:5.1f}  {gas.reaction(j).equation}{flag}")
+
+    print(f"\n  [2] dnu_N = 0 인 관망자 반응 — {len(spect)}개")
+    if not spect:
+        print("    없음. **분기 (A): 집합이 옳았다.**")
+    else:
+        for j in spect:
+            r = gas.reaction(j)
+            print(f"    [{j:3d}]  {r.equation}")
+            print(f"           반응물 {dict(r.reactants)}  생성물 {dict(r.products)}")
+        print("    **분기 (B): 정의를 고치고 v13 §1 표의 5건을 재실행해야 한다.**")
+
+    rows = [{"index": str(j),
+             "equation": gas.reaction(j).equation,
+             "dnu_N": f"{dnu_N(gas, j):.1f}",
+             "is_nitrogen_chemistry": "1" if dnu_N(gas, j) > NUMERIC_NU_TOL else "0",
+             "is_spectator": "1" if j in set(spect) else "0",
+             "reactants": str(dict(gas.reaction(j).reactants)),
+             "products": str(dict(gas.reaction(j).products))}
+            for j in old]
+    io.write_table(io.TABLES / "cstr_n_set_audit.csv", rows,
+                   io.provenance(
+                       purpose="v13 §1 절단 집합 감사 (규율 §5-6)",
+                       definition="dnu_N(j) = sum_{s in S_N} |nu_s^prod - nu_s^react| ; nitrogen chemistry <=> dnu_N > 0",
+                       n_species_N=len(S_N),
+                       ablation_set_size=len(old),
+                       ablation_spectator_count=len(spect),
+                       n_chemistry_size=len(new),
+                       branch="A (집합 정확)" if not spect else "B (정의 수정 필요)"))
+    return {"old": old, "new": new, "spectators": spect, "S_N": sorted(S_N)}
+
+
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else "eps"
     t0 = time.perf_counter()
@@ -2052,6 +2154,8 @@ if __name__ == "__main__":
         run_v12()
     if what == "v12b":
         run_v12b()
+    if what == "audit":
+        audit_n_set()
     if what == "eps":
         r = eps_convergence_study()
         if r["adopted"]:
