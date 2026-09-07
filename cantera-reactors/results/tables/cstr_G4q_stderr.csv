@@ -1,0 +1,4 @@
+﻿# timestamp=2026-09-07T17:01:32; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=cec88cd-dirty; purpose=v16 §2 P2-G4⁗ 회귀 파라미터 표준오차; source=cstr_G4q_shape.csv (새 실행 없음); method=curve_fit 공분산 대각의 제곱근; caveat=통계 오차만. 계통 오차 미포함
+fold,n_points,p,p_stderr,p_minus_2sigma,p_plus_2sigma,gate_contains_2sigma,A,A_stderr,B,B_stderr,T_f,T_f_stderr,residual_rms_K
+extinction,10,0.512315,0.001396,0.509523,0.515108,1,141.701109,0.829521,-10.824904,1.370449,1708.916958,0.020361,0.00410758
+ignition,10,0.461752,0.003491,0.454771,0.468734,1,6.925604,0.092820,-4.927074,0.168385,1003.116121,0.003744,0.00062430

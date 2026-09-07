@@ -3008,6 +3008,402 @@ def run_v15() -> dict:
     return o
 
 
+
+
+# ==========================================================================
+# v16 §2 — P2-G4⁗ 회귀의 p 표준오차 (기존 회귀 재사용, 새 실행 없음)
+# ==========================================================================
+def g4q_stderr() -> dict:
+    """cstr_G4q_shape.csv 의 자료점으로 3항 회귀를 다시 돌려 공분산을 낸다."""
+    import csv as _csv
+    import io as _io2
+    from scipy.optimize import curve_fit
+    hr("v16 §2 — P2-G4⁗ 지수 p 의 표준오차 (기존 자료점 재사용)")
+    path = io.TABLES / "cstr_G4q_shape.csv"
+    L = path.read_text(encoding="utf-8-sig").splitlines()
+    rows = list(_csv.DictReader(_io2.StringIO("\n".join(L[1:]))))
+    print(f"    {'분기':>10s} {'n':>3s} {'p':>8s} {'sigma_p':>9s} "
+          f"{'p-2s':>8s} {'p+2s':>8s} {'[0.35,0.65] 포함':>16s} {'잔차RMS [K]':>12s}")
+    out, orows = {}, []
+    for fold, sign, ko in (("extinction", +1.0, "소염"), ("ignition", -1.0, "점화")):
+        R = [r for r in rows if r["fold"] == fold]
+        D = np.array([float(r["Delta"]) for r in R])
+        T = np.array([float(r["T_ss"]) for r in R])
+
+        def f(x, Tf, A, B, p):
+            return Tf + sign * (A * x ** p + B * x)
+        po, pc = curve_fit(f, D, T,
+                           p0=[T[np.argmin(D)], abs(T.max() - T.min()), 0.0, 0.5],
+                           maxfev=800000)
+        se = np.sqrt(np.diag(pc))
+        p_, sp = float(po[3]), float(se[3])
+        r_ = T - f(D, *po)
+        rms = float(np.sqrt(r_ @ r_ / len(D)))
+        lo, hi = p_ - 2 * sp, p_ + 2 * sp
+        inside = lo >= G4Q_P_RANGE[0] and hi <= G4Q_P_RANGE[1]
+        print(f"    {ko:>10s} {len(D):3d} {p_:8.4f} {sp:9.4f} {lo:8.4f} {hi:8.4f} "
+              f"{('예' if inside else '아니오'):>16s} {rms:12.5f}")
+        out[fold] = {"p": p_, "sigma_p": sp, "inside": inside, "rms": rms,
+                     "A": float(po[1]), "B": float(po[2]), "Tf": float(po[0]),
+                     "se": se.tolist()}
+        orows.append({"fold": fold, "n_points": str(len(D)),
+                      "p": f"{p_:.6f}", "p_stderr": f"{sp:.6f}",
+                      "p_minus_2sigma": f"{lo:.6f}", "p_plus_2sigma": f"{hi:.6f}",
+                      "gate_contains_2sigma": "1" if inside else "0",
+                      "A": f"{po[1]:.6f}", "A_stderr": f"{se[1]:.6f}",
+                      "B": f"{po[2]:.6f}", "B_stderr": f"{se[2]:.6f}",
+                      "T_f": f"{po[0]:.6f}", "T_f_stderr": f"{se[0]:.6f}",
+                      "residual_rms_K": f"{rms:.8f}"})
+    print("\n  구별력 (점추정 기준, sigma_p 단위 거리):")
+    for fold, ko in (("extinction", "소염"), ("ignition", "점화")):
+        o = out[fold]
+        for nm, ref in (("saddle-node 0.5", 0.5), ("cusp 1/3", 1.0 / 3.0),
+                        ("transcritical 1", 1.0)):
+            print(f"    {ko} p={o['p']:.4f} 에서 {nm:<18s} 까지 "
+                  f"{abs(o['p']-ref)/o['sigma_p']:8.1f} sigma")
+    print("\n  **주의**: sigma_p 는 **회귀의 통계 오차**일 뿐이고 계통 오차")
+    print("  (tau_turn 잔여 불확실도, 회귀 창 선택, 3항을 넘는 고차항)를 담지 않는다.")
+    print("  0.5 에서 0.012 / 0.038 벗어난 것을 '유의한 이탈'로 읽으면 안 된다 —")
+    print("  cusp(1/3)·transcritical(1) 과의 거리가 두 자릿수 sigma 인 것이 요점이다.")
+    io.write_table(io.TABLES / "cstr_G4q_stderr.csv", orows,
+                   io.provenance(purpose="v16 §2 P2-G4⁗ 회귀 파라미터 표준오차",
+                                 source="cstr_G4q_shape.csv (새 실행 없음)",
+                                 method="curve_fit 공분산 대각의 제곱근",
+                                 caveat="통계 오차만. 계통 오차 미포함"))
+    return out
+
+
+# ==========================================================================
+# v16 §4 — P2-D5 edge tracking (diagnostic, ⑦(b) 상한 1 사이클)
+# ==========================================================================
+# 규율 ⑦
+#  (a) 결정 연결: **없음.** v1 §1 물음 5의 세 번째 분기에 대한 이해 산출물.
+#  (b) 사이클 상한: **1.** 정체 구간이 식별되지 않으면 그 사실을 기록하고
+#      즉시 종결한다.
+#  (c) 도구 한계: 정체 구간 폭이 (T_lit - T_cold) 의 10% 를 넘으면 T_middle 을
+#      정량값으로 쓰지 않고 **"구간"으로만** 보고한다.
+#
+# **IC 경로 (v16 §4 사양)**: 같은 tau 에서 냉분기 정상해와 점화분기 정상해를
+# (T, Y) 공간에서 **선형 보간**한다.
+#     X(s) = (1-s)*X_cold + s*X_lit,   s in [0,1]
+# 두 끝점이 서로 다른 흡인영역에 있으므로 경로가 분리선을 반드시 가로지른다.
+# T 만 흔드는 v11 P2-D6 방식보다 낫다 — 조성이 함께 움직여 물리적으로 타당한
+# 상태를 지난다 (v12 §2 가 지적한 "느린 다양체 밖" 문제의 완화).
+#
+# **정체 구간의 정의 — 1차 정의는 구조적으로 틀렸다. 기록해 둔다.**
+#
+#   1차(폐기): R(t) 의 내부 국소 최소 R_min 을 찾고 { t : R < 10*R_min } 을
+#   정체 구간으로 삼았다. **이것은 원리적으로 작동할 수 없다** — 궤적은 결국
+#   어느 한 흡인자에 도달하고 거기서 R -> 0 이므로, **전역 최소는 언제나 최종
+#   흡인자**다. 실제로 Delta=0.05 에서 T_middle = 1738.914 K 가 나왔는데 이는
+#   T_lit 과 **소수점까지 같은 값**이었고, 검증1(T_cold < T_middle < T_lit)이
+#   그것을 잡았다. 문턱 문제가 아니라 정의 결함이다 (규율 ⑤).
+#
+#   2차(채택): **최종 흡인자 근방을 먼저 제외한 뒤** 가장 느린 구간을 찾는다.
+#       T_end = 궤적 끝의 T (도달한 흡인자)
+#       마스크 M = { t : |T(t) - T_end| > D5_EXCLUDE_FRAC * |T_lit - T_cold| }
+#       R_min = min_{t in M} R(t)
+#       정체 구간 = M 안에서 R_min 을 포함하는 연결 구간
+#                   { t in M : R(t) < D5_PLATEAU_FACTOR * R_min }
+#   안장점은 두 흡인자에서 모두 떨어진 T 에 있으므로 반드시 M 안에 있다.
+#   T_middle = 그 구간 T 의 평균, 불확실도 = 그 구간 T 의 (최댓값 - 최솟값).
+D5_DELTAS = (0.05, 0.2, 1.0)
+D5_H = 1000.0            # 정체 구간이 발달하고 해소될 여유
+D5_S_TOL = 1e-12         # s 이분법 상대 폭 (배정밀도 한계 근처)
+D5_S_MAXIT = 60
+D5_PLATEAU_FACTOR = 10.0
+D5_EXCLUDE_FRAC = 0.02   # 최종 흡인자 근방 제외 폭 (T span 의 2%)
+D5_WIDTH_FRAC = 0.10     # ⑦(c)
+
+
+def _trace_TR(T_in: float, phi: float, tau: float, init_TPY, H: float):
+    """궤적을 적분하며 (t, T, R) 을 기록한다. R 은 solve_cstr 과 **같은 정의**."""
+    b = C.build_cstr(T_in, P, phi, tau, init_TPY=init_TPY)
+    net, reactor = b["net"], b["reactor"]
+    ph = reactor.phase
+    icho = C.cho_indices(b["gas"])
+    Y_in, h_in = b["Y_in"], b["h_in"]
+    net.initialize()        # mfc.mass_flow_rate 를 읽으려면 먼저 초기화해야 한다
+
+    def _R():
+        dT, dY = C.cstr_rhs(reactor, float(b["mfc"].mass_flow_rate), Y_in, h_in)
+        return float(max(abs(dT) * tau / ph.T, np.max(np.abs(dY[icho]) * tau)))
+    t_end = H * tau
+    ts, Ts, Rs = [0.0], [float(ph.T)], [_R()]
+    n = 0
+    while net.time < t_end and n < settings.ADOPTED_MAX_STEPS:
+        try:
+            net.step()
+        except ct.CanteraError:
+            break
+        n += 1
+        ts.append(net.time); Ts.append(float(ph.T)); Rs.append(_R())
+    return np.array(ts), np.array(Ts), np.array(Rs)
+
+
+def p2_d5() -> dict:
+    eps = settings.ADOPTED_EPS
+    H = settings.ADOPTED_H
+    hr("P2-D5 — edge tracking (diagnostic). ⑦(b) 상한 1 사이클")
+    print("  IC 경로: 같은 tau 의 냉분기·점화분기 정상해를 (T, Y) 에서 선형 보간")
+    print(f"  s 이분법 상대 폭 {D5_S_TOL:.0e}, 지평 {D5_H:.0f}*tau")
+    print(f"  정체 구간 = R(t) < {D5_PLATEAU_FACTOR:.0f} * R_min(내부) 인 연결 구간")
+    print(f"  ⑦(c): 폭이 (T_lit - T_cold) 의 {D5_WIDTH_FRAC*100:.0f}% 를 넘으면 "
+          f"구간으로만 보고\n")
+    taus = [TAU_EXT_2A * (1.0 + d) for d in D5_DELTAS]
+    lits = _chain_through(T_IN_2A, PHI, taus, 0.8, eps, H)
+    rows, res = [], {}
+    for d, tt in zip(D5_DELTAS, taus):
+        lit = lits.get(tt)
+        cold = C.solve_cstr(T_IN_2A, P, PHI, tt, init_TPY=_cold_ic(T_IN_2A, PHI),
+                            eps=eps, H=H, branch="D5-cold")
+        if lit is None or lit.status != C.STATUS_LIT:
+            print(f"  Delta={d}: 점화분기 미도달 -> 건너뜀")
+            continue
+        Tc, Tl = cold.T_ss, lit.T_ss
+        Yc, Yl = np.array(cold.Y), np.array(lit.Y)
+        print(f"  ── Delta = {d}  (tau = {tt:.8e} s)")
+        print(f"     냉분기 T = {Tc:.4f} K ({cold.status}),  "
+              f"점화분기 T = {Tl:.4f} K")
+
+        def _ic(s):
+            return (Tc + s * (Tl - Tc), lit.P_ss, (1 - s) * Yc + s * Yl)
+
+        lo, hi, n = 0.0, 1.0, 0        # lo: 냉각으로 떨어짐, hi: 점화
+        while (hi - lo) > D5_S_TOL and n < D5_S_MAXIT:
+            mid = 0.5 * (lo + hi)
+            s_ = C.solve_cstr(T_IN_2A, P, PHI, tt, init_TPY=_ic(mid), eps=eps,
+                              H=H, branch="D5-bisect")
+            n += 1
+            if s_.status == C.STATUS_LIT:
+                hi = mid
+            else:
+                lo = mid
+        s_crit = 0.5 * (lo + hi)
+        print(f"     s_crit = {s_crit:.15f}  (이분법 {n} 스텝, 폭 {hi-lo:.2e})")
+        ts, Ts, Rs = _trace_TR(T_IN_2A, PHI, tt, _ic(s_crit), D5_H)
+        # 최종 흡인자 근방을 제외한 뒤 가장 느린 구간을 찾는다 (2차 정의)
+        span = Tl - Tc
+        T_end = float(Ts[-1])
+        M = np.abs(Ts - T_end) > D5_EXCLUDE_FRAC * span
+        M[0] = False                      # 보간 시작점 자체는 제외
+        if M.sum() < 10:
+            print(f"     흡인자 제외 후 남은 점 {int(M.sum())}개 -> "
+                  f"정체 구간 식별 실패. ⑦(b) 로 이 점은 종결한다.")
+            continue
+        idx = np.nonzero(M)[0]
+        kmin = int(idx[np.argmin(Rs[idx])])
+        Rmin = float(Rs[kmin])
+        thr = D5_PLATEAU_FACTOR * Rmin
+        a = kmin
+        while a > 0 and M[a - 1] and Rs[a - 1] < thr:
+            a -= 1
+        bnd = kmin
+        while bnd < len(Rs) - 1 and M[bnd + 1] and Rs[bnd + 1] < thr:
+            bnd += 1
+        k0, k1 = int(idx[0]), int(idx[-1]) + 1
+        Tp = Ts[a:bnd + 1]
+        Tm, wid = float(Tp.mean()), float(Tp.max() - Tp.min())
+        frac = wid / span
+        # 검증
+        c1 = Tc < Tm < Tl
+        c2 = (Rs[kmin] < Rs[k0]) and (Rs[kmin] < Rs[k1 - 1])
+        print(f"     흡인자 제외 후 남은 점 {int(M.sum())}/{len(Rs)}, "
+              f"T_end = {T_end:.2f} K")
+        print(f"     R_min(제외 후) = {Rmin:.4e} @ t/tau = {ts[kmin]/tt:.2f}  "
+              f"(구간 양끝 {Rs[k0]:.2e} / {Rs[k1-1]:.2e})")
+        print(f"     정체 구간 t/tau in [{ts[a]/tt:.2f}, {ts[bnd]/tt:.2f}], "
+              f"{bnd-a+1} 점")
+        print(f"     **T_middle = {Tm:.3f} K**,  불확실도(구간 변동폭) = {wid:.3f} K "
+              f"({frac*100:.2f}% of T_lit-T_cold)")
+        print(f"     검증1 T_cold < T_middle < T_lit : {'PASS' if c1 else 'FAIL'}")
+        print(f"     검증2 R 의 내부 국소 최소 존재    : {'PASS' if c2 else 'FAIL'}")
+        if frac > D5_WIDTH_FRAC:
+            print(f"     ⑦(c) 발동: 폭이 {D5_WIDTH_FRAC*100:.0f}% 를 넘는다 -> "
+                  f"**구간 [{Tp.min():.1f}, {Tp.max():.1f}] K 로만 보고**")
+        res[d] = {"T_mid": Tm, "wid": wid, "T_lit": Tl, "T_cold": Tc,
+                  "gap": Tl - Tm, "frac": frac, "c1": c1, "c2": c2,
+                  "tau": tt, "s": s_crit}
+        rows.append({"delta_over_tau_ext": f"{d:.4f}", "tau_s": f"{tt:.8e}",
+                     "s_critical": f"{s_crit:.15f}",
+                     "s_bracket_width": f"{hi-lo:.3e}",
+                     "T_cold_K": f"{Tc:.4f}", "T_lit_K": f"{Tl:.4f}",
+                     "T_middle": f"{Tm:.4f}",
+                     "T_middle_uncertainty": f"{wid:.4f}",
+                     "plateau_width": f"{wid:.4f}",
+                     "plateau_frac_of_span": f"{frac:.6f}",
+                     "plateau_t_lo_over_tau": f"{ts[a]/tt:.4f}",
+                     "plateau_t_hi_over_tau": f"{ts[bnd]/tt:.4f}",
+                     "R_local_min": f"{Rmin:.6e}",
+                     "T_lit_minus_T_middle": f"{Tl-Tm:.4f}",
+                     "check1_ordering": "PASS" if c1 else "FAIL",
+                     "check2_R_local_min": "PASS" if c2 else "FAIL"})
+        print()
+    # 검증 3 (정성)
+    print("  검증3 — (T_lit - T_middle) 이 Delta 가 줄면 함께 주는가 (정성)")
+    ds = sorted(res)
+    if len(ds) >= 2:
+        print(f"    {'Delta':>7s} {'T_middle [K]':>13s} {'T_lit [K]':>10s} "
+              f"{'T_lit-T_middle':>15s}")
+        for d in ds:
+            r_ = res[d]
+            print(f"    {d:7.2f} {r_['T_mid']:13.3f} {r_['T_lit']:10.3f} "
+                  f"{r_['gap']:15.3f}")
+        mono = all(res[ds[i]]["gap"] <= res[ds[i + 1]]["gap"] + 1e-9
+                   for i in range(len(ds) - 1))
+        print(f"    -> {'PASS — Delta 가 줄면 간격도 준다 (두 분기가 접선분기점에서 합쳐진다)' if mono else 'FAIL — 단조가 아니다'}")
+        print("    **3점으로 지수를 회귀하지 않는다** (v16 §4). p=0.5 는 이미 두 분기에서 확인됐다.")
+    else:
+        mono = False
+        print("    점이 부족해 판정 불가")
+    if rows:
+        io.write_table(io.TABLES / "cstr_D5_edge_tracking.csv", rows,
+                       io.provenance(
+                           purpose="P2-D5 edge tracking (중간 불안정 분기)",
+                           IC_path="X(s) = (1-s)*X_cold + s*X_lit, (T,Y) 선형 보간",
+                           s_tol=f"{D5_S_TOL:.0e}", H=f"{D5_H:.0f}*tau",
+                           plateau_def=f"R(t) < {D5_PLATEAU_FACTOR:.0f}*R_min(내부) 연결 구간",
+                           tau_ext_s=f"{TAU_EXT_2A:.8e}",
+                           check3_monotone="1" if mono else "0"))
+    return {"res": res, "mono": mono}
+
+
+# ==========================================================================
+# v16 §5-2 — S-curve 그림 + 대응 CSV
+# ==========================================================================
+def _read_table(name: str) -> list[dict]:
+    import csv as _csv
+    import io as _io2
+    p = io.TABLES / name
+    L = p.read_text(encoding="utf-8-sig").splitlines()
+    return list(_csv.DictReader(_io2.StringIO("\n".join(L[1:]))))
+
+
+def scurve_figure(d5: dict | None = None) -> dict:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    hr("v16 §5-2 — S-curve 그림 + 대응 CSV")
+    # 그림 라벨은 ASCII 로 쓴다 (matplotlib 기본 폰트에 한글 글리프가 없다)
+    rows = []
+    fig, ax = plt.subplots(1, 2, figsize=(13, 5.2))
+
+    # ---- (a) T_in = 300 K ---------------------------------------------------
+    sc = [r for r in _read_table("cstr_scurve.csv")
+          if r.get("status") == "lit" and r.get("tau")]
+    t3 = np.array([float(r["tau"]) for r in sc])
+    T3 = np.array([float(r["T_ss"]) for r in sc])
+    o = np.argsort(t3)
+    t3, T3 = t3[o], T3[o]
+    ax[0].plot(t3, T3, "-o", ms=3, lw=1.4, color="#c0392b", label="ignited branch (stable)")
+    ax[0].axhline(300.0, ls="-", lw=1.4, color="#2c3e50", label="cold branch (stable, ~T_in)")
+    ax[0].axvline(TAU_EXT_2A, ls=":", lw=1.2, color="#7f8c8d")
+    ax[0].plot([TAU_EXT_2A], [1708.9], "v", ms=9, color="#c0392b")
+    ax[0].annotate(f"tau_ext = {TAU_EXT_2A:.3e} s\nfold (saddle-node, p = 0.512)",
+                   xy=(TAU_EXT_2A, 1708.9), xytext=(TAU_EXT_2A * 3, 1150),
+                   fontsize=8, arrowprops=dict(arrowstyle="->", lw=0.9))
+    for r in sc:
+        rows.append({"panel": "a_T_in_300K", "series": "ignited_branch",
+                     "tau_s": r["tau"], "T_ss_K": r["T_ss"], "status": r["status"]})
+    if d5:
+        dd = sorted(d5.get("res", {}))
+        if dd:
+            tm = np.array([d5["res"][k]["tau"] for k in dd])
+            Tm = np.array([d5["res"][k]["T_mid"] for k in dd])
+            Tw = np.array([d5["res"][k]["wid"] for k in dd])
+            ax[0].errorbar(tm, Tm, yerr=Tw / 2, fmt="s--", ms=6, lw=1.3,
+                           color="#8e44ad", capsize=3,
+                           label="middle branch (unstable, P2-D5)")
+            for k in dd:
+                r_ = d5["res"][k]
+                rows.append({"panel": "a_T_in_300K", "series": "middle_branch",
+                             "tau_s": f"{r_['tau']:.8e}",
+                             "T_ss_K": f"{r_['T_mid']:.4f}",
+                             "status": f"unstable (width {r_['wid']:.3f} K)"})
+    ax[0].set_xscale("log")
+    ax[0].set_xlabel("residence time  tau  [s]")
+    ax[0].set_ylabel("steady-state temperature  T_ss  [K]")
+    ax[0].set_title("(a) T_in = 300 K, phi = 1, 1 atm\n"
+                    "no reachable ignition turning point (tau_ign ~ 1e20 s)",
+                    fontsize=9)
+    ax[0].legend(fontsize=7.5, loc="lower right")
+    ax[0].grid(alpha=0.3)
+
+    # ---- (b) T_in = 1000 K --------------------------------------------------
+    up = [r for r in _read_table("cstr_2b_up_sweep.csv")
+          if r.get("status") == "cold_steady"]
+    dn = [r for r in _read_table("cstr_2b_down_sweep.csv")
+          if r.get("status") == "lit" and r.get("branch") == "2B-down"]
+    tu = np.array([float(r["tau_s"]) for r in up])
+    Tu = np.array([float(r["T_ss"]) for r in up])
+    td = np.array([float(r["tau"]) for r in dn])
+    Td = np.array([float(r["T_ss"]) for r in dn])
+    o = np.argsort(td); td, Td = td[o], Td[o]
+    ax[1].plot(td, Td, "-o", ms=3, lw=1.4, color="#c0392b",
+               label="ignited branch (stable)")
+    ax[1].plot(tu, Tu, "-o", ms=3, lw=1.4, color="#2c3e50",
+               label="cold branch (stable)")
+    TE2B, TI2B = 1.872694e-05, 2.7565347e-01
+    ax[1].axvline(TE2B, ls=":", lw=1.2, color="#7f8c8d")
+    ax[1].axvline(TI2B, ls=":", lw=1.2, color="#7f8c8d")
+    ax[1].annotate("", xy=(TI2B, 2540.6), xytext=(TI2B, 1002.0),
+                   arrowprops=dict(arrowstyle="-|>", lw=1.8, color="#27ae60"))
+    ax[1].annotate("", xy=(TE2B, 1100.0), xytext=(TE2B, 2030.0),
+                   arrowprops=dict(arrowstyle="-|>", lw=1.8, color="#2980b9"))
+    ax[1].text(TI2B * 0.62, 1750, "ignition\njump\n+1539 K", fontsize=7.5,
+               color="#27ae60", ha="right")
+    ax[1].text(TE2B * 1.5, 1500, "extinction\njump", fontsize=7.5, color="#2980b9")
+    ax[1].set_xscale("log")
+    ax[1].set_xlabel("residence time  tau  [s]")
+    ax[1].set_ylabel("steady-state temperature  T_ss  [K]")
+    ax[1].set_title("(b) T_in = 1000 K, phi = 1, 1 atm\n"
+                    f"bistable over 4.17 decades: tau_ext = {TE2B:.3e} s, "
+                    f"tau_ign = {TI2B:.4e} s", fontsize=9)
+    ax[1].legend(fontsize=7.5, loc="center left")
+    ax[1].grid(alpha=0.3)
+    for r in up:
+        rows.append({"panel": "b_T_in_1000K", "series": "cold_branch",
+                     "tau_s": r["tau_s"], "T_ss_K": r["T_ss"], "status": r["status"]})
+    for r in dn:
+        rows.append({"panel": "b_T_in_1000K", "series": "ignited_branch",
+                     "tau_s": r["tau"], "T_ss_K": r["T_ss"], "status": r["status"]})
+
+    fig.tight_layout()
+    fp = io.FIGURES / "phase2_scurve.png"
+    fig.savefig(fp, dpi=160)
+    plt.close(fig)
+    print(f"  그림 저장: {fp}")
+    io.write_table(io.TABLES / "cstr_scurve_figure.csv", rows,
+                   io.provenance(purpose="v16 §5-2 S-curve 그림의 대응 자료",
+                                 figure="results/figures/phase2_scurve.png",
+                                 tau_ext_300K=f"{TAU_EXT_2A:.8e}",
+                                 tau_ext_1000K=f"{TE2B:.8e}",
+                                 tau_ign_1000K=f"{TI2B:.8e}",
+                                 hysteresis_decades="4.17"))
+    print(f"  대응 CSV: cstr_scurve_figure.csv ({len(rows)} 행)")
+    return {"figure": str(fp), "n_rows": len(rows)}
+
+
+def run_v16() -> dict:
+    o = {}
+    o["stderr"] = g4q_stderr()
+    o["d5"] = p2_d5()
+    o["fig"] = scurve_figure(o["d5"])
+    hr("v16 요약")
+    for f, ko in (("extinction", "소염"), ("ignition", "점화")):
+        s = o["stderr"][f]
+        print(f"  p_{ko} = {s['p']:.4f} +- {s['sigma_p']:.4f}  "
+              f"(2sigma 구간 게이트 내부: {'예' if s['inside'] else '아니오'})")
+    r = o["d5"]["res"]
+    if r:
+        print(f"  P2-D5 중간 분기 {len(r)}점, 검증3 단조: "
+              f"{'PASS' if o['d5']['mono'] else 'FAIL'}")
+        for d in sorted(r):
+            print(f"    Delta={d:.2f}: T_middle = {r[d]['T_mid']:.2f} K "
+                  f"+- {r[d]['wid']:.2f} K  (T_lit - T_middle = {r[d]['gap']:.2f} K)")
+    return o
+
+
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else "eps"
     t0 = time.perf_counter()
@@ -3030,6 +3426,8 @@ if __name__ == "__main__":
         run_v14()
     if what == "v15":
         run_v15()
+    if what == "v16":
+        run_v16()
     if what == "eps":
         r = eps_convergence_study()
         if r["adopted"]:

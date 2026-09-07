@@ -1,0 +1,5 @@
+﻿# timestamp=2026-09-07T17:02:42; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=cec88cd-dirty; purpose=P2-D5 edge tracking (중간 불안정 분기); IC_path=X(s) = (1-s)*X_cold + s*X_lit, (T,Y) 선형 보간; s_tol=1e-12; H=1000*tau; plateau_def=R(t) < 10*R_min(내부) 연결 구간; tau_ext_s=7.89062400e-05; check3_monotone=1
+delta_over_tau_ext,tau_s,s_critical,s_bracket_width,T_cold_K,T_lit_K,T_middle,T_middle_uncertainty,plateau_width,plateau_frac_of_span,plateau_t_lo_over_tau,plateau_t_hi_over_tau,R_local_min,T_lit_minus_T_middle,check1_ordering,check2_R_local_min
+0.0500,8.28515520e-05,0.937859028549155,9.095e-13,300.0000,1738.9140,1680.4710,0.0235,0.0235,0.000016,4.9769,7.2915,1.897833e-06,58.4430,PASS,PASS
+0.2000,9.46874880e-05,0.886898378022579,9.095e-13,300.0000,1768.6772,1655.6559,0.5395,0.5395,0.000367,2.0968,4.1077,5.790252e-05,113.0213,PASS,PASS
+1.0000,1.57812480e-04,0.804822065826102,9.095e-13,300.0000,1833.5975,1610.5172,13.0632,13.0632,0.008518,0.7626,2.4160,1.442560e-03,223.0803,PASS,PASS
