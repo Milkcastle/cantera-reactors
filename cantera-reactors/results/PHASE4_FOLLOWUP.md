@@ -114,8 +114,31 @@ CSTR(τ₁ = 1 ms) 출구 → z 도메인 PFR (Full) 을 t = 100 ms 까지 적�
 - NH₃ 는 1 ms 이후 다시 늘어 φ 1.3 에서 ~1e-06 에 머문다 (amine pool). HCN 은 ~1 ms 에 8.0e-05 → 6.2e-07 로 소진된다.
 - 그림: `results/figures/phase4fu_reburn.png` (↔ `phase4fu_reburn_history.csv`).
 
+## FU-5 — HNO 의 행방 (농후 PFR, t ∈ [10, 100] ms)
+
+**결론: HNO 는 NO 로 거의 돌아가지 않는다.** 거의 전부 NH 로 환원되고, NH 와 N 원자를 거쳐 N₂·N₂O 로 간다. 이 사슬에서 질소 원자 2개가 NO 를 하나씩 소비하므로 [211] 은 NO 감소의 실질 경로다.
+
+### 방법
+FU-3 과 같은 PFR, 같은 v2 격자. 종 k 의 반응별 몰 수지 Δn_k,j = ∫ ν_kj q_j / ρ dt [kmol/kg] 를 구했다. "총 소비" 는 음의 Δn_k,j 의 합이다. 표: `results/tables/phase4fu_hno_fate.csv`, 로그: `results/phase4fu_hno_log.txt`.
+
+### φ 1.3 (φ 1.2 도 같은 순서), 총 소비 대비 [%]
+
+| 종 | 생성 | 소비 |
+|---|---|---|
+| HNO | `H + NO + M → HNO` [211] 86.8; `H2 + NO → H + HNO` [213] 역 12.2 | **`HNO + H2 → NH + H2O` [196] 역 85.7**; `HNO + CO → NH + CO2` [279] 역 10.9; `HNO + H → NH + OH` [191] 역 3.2 |
+| NH | ← HNO (위) 96.3 | `NH + NO → N2O + H` [198] 40.4; `NH + H → N + H2` [190] 29.0; `NH + NO → N2 + OH` [197] 14.4; `NH + OH → N + H2O` [192] 8.5; `NH + NO → NNH + O` [207] 역 7.7 |
+| N | ← NH 44.2; ← NO ([282]·[179] 역) 55.6 | **`N + NO → N2 + O` [177] 100.0** |
+
+- **HNO 에서 NO 로 돌아가는 몫** ([214] `HNO + OH → H2O + NO` 등) 은 φ 1.3 에서 1.0 % 미만이다. [213] 은 이 구간에서 오히려 HNO 를 만드는 방향이다.
+- **사슬**: NO + H → HNO → NH. 이후 세 갈래로 간다.
+  - (a) NH + NO → N₂O / N₂: 54.8 %.
+  - (b) NH → N (+ H 또는 OH): 37.5 %. 이어 N + NO → N₂.
+  - (c) NNH: 7.7 %.
+- **해석**: H₂ 가 많은 농후 기체에서 H + NO + M 이 NO 를 HNO 로 묶는다. HNO 는 H₂ 로 NH 까지 환원된 뒤 두 번째 NO 와 만나 N₂ 를 만든다. 이것이 FU-3 의 "HNO 34 %" 의 실체다.
+- **한계**: N₂O 의 이후 행방 (H + N₂O → N₂ + OH 대 N₂O + O → 2NO) 은 구간 적분 상위 8 항에 없어서 따지지 않았다.
+
 ## 남은 것 / 한계
 - FU-1 의 η\*_all 은 L 정의를 넓힌 diagnostic 일 뿐이다. 사전 등록 η\* (CH₄·CO·H₂) 와 P4-G6 판정은 그대로 둔다. 희박 쪽 η\*_all 은 계산하지 않았다.
-- HNO 의 이후 행방과 NH₃ pool 의 역할은 추적하지 않았다.
+- NH₃ pool 의 역할과 N₂O 의 이후 행방은 추적하지 않았다 (HNO 는 FU-5).
 - τ_ext(φ = 0.6) 는 이번에 다루지 않았다.
 - 희박 η\*_all 은 Full 모드만, 사전 등록 판정과 무관한 diagnostic 이다.

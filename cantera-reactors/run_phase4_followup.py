@@ -292,5 +292,74 @@ def run_reburn():
     fig.tight_layout(); fig.savefig(io.FIGURES / "phase4fu_reburn.png", dpi=150)
 
 
+
+
+# --------------------------------------------------------------------------
+# (4) τ_ext(φ) — Phase 2 방법 그대로 (find_tau_ext, ε = ADOPTED_EPS, tol_rel 0.005)
+# --------------------------------------------------------------------------
+def text_point(phi):
+    warnings.filterwarnings("ignore")
+    r = C.find_tau_ext(T_IN, P, phi, settings.ADOPTED_EPS, H=settings.ADOPTED_H, tol_rel=0.005)
+    return {"phi": phi, "tau_ext_s": r.tau_ext, "tau_lit_s": r.tau_lit, "tau_non_s": r.tau_non,
+            "rel_width": r.rel_width, "n_bisect": r.n_bisect, "n_indeterminate": r.n_indeterminate,
+            "wall_s": r.wall_time_s}
+
+
+def run_text():
+    phis = [0.5, 0.6, 0.7, 1.0]
+    with Pool(4) as pool:
+        rows = pool.map(text_point, phis)
+    io.write_table(io.TABLES / "phase4fu_tau_ext.csv", fmt(rows),
+                   meta(purpose="FU-4 τ_ext(φ), T_in 300 K, find_tau_ext tol_rel 0.005"))
+    for r in rows:
+        print(f"φ {r['phi']:.1f}  τ_ext {r['tau_ext_s']:.4e} s  [{r['tau_non_s']:.4e}, {r['tau_lit_s']:.4e}]"
+              f"  indet {r['n_indeterminate']}  {r['wall_s']:.0f} s", flush=True)
+
+
+# --------------------------------------------------------------------------
+# (5) HNO 의 행방 — 농후 PFR (φ 1.2, 1.3), [10, 100] ms 구간 HNO 소비/생성 반응 적분
+# --------------------------------------------------------------------------
+def hno_point(phi):
+    warnings.filterwarnings("ignore")
+    s = solve(phi, 1e-3)
+    zr = pfr.integrate_pfr_z(s.T_ss, P, s.Y, G, 5.0, rtol=settings.ADOPTED_RTOL,
+                             atol_T=1e-4, atol_Y=1e-18, t_target=0.1 * 1.0001, dense=True)
+    gas = ct.Solution("gri30.yaml"); n = gas.species_names; eqs = gas.reaction_equations()
+    zmid = 0.5 * (zr.z[1:] + zr.z[:-1])
+    zz = np.unique(np.concatenate([np.linspace(zr.z[0], zr.z[-1], 4000), zr.z, zmid]))
+    ys = zr.sol.sol(zz); t = ys[-1]
+    # 몰 기준 [kmol/kg]: d(Y_k/W_k)/dt = ν_kj q_j / ρ
+    sp = ("HNO", "NO", "NH", "N", "NH2", "NH3", "N2O")
+    nu = {k: gas.product_stoich_coeffs[n.index(k)] - gas.reactant_stoich_coeffs[n.index(k)] for k in sp}
+    C_ = {k: np.zeros((len(zz), gas.n_reactions)) for k in sp}
+    for i in range(len(zz)):
+        gas.TPY = ys[0, i], P, ys[1:-1, i]
+        q = gas.net_rates_of_progress / gas.density
+        for k in sp:
+            C_[k][i] = nu[k] * q
+    rows = []
+    for (ta, tb) in ((0.0, 1e-2), (1e-2, 1e-1)):
+        m = (t >= ta) & (t <= tb)
+        for k in sp:
+            I = np.trapezoid(C_[k][m], t[m], axis=0)
+            gross_out = -I[I < 0].sum()
+            for j in np.argsort(-np.abs(I))[:8]:
+                rows.append({"phi": phi, "t_a_s": ta, "t_b_s": tb, "species": k, "j": int(j),
+                             "equation": eqs[j], "dn_kmol_per_kg": float(I[j]),
+                             "frac_of_gross_consumption": float(I[j] / gross_out) if gross_out else float("nan")})
+    return rows
+
+
+def run_hno():
+    with Pool(2) as pool:
+        out = pool.map(hno_point, [1.2, 1.3])
+    rows = [x for o in out for x in o]
+    io.write_table(io.TABLES / "phase4fu_hno_fate.csv", fmt(rows),
+                   meta(purpose="FU-5 CSTR(1 ms)→PFR 구간별 N 종 반응별 몰 수지 [kmol/kg], 상위 8"))
+    for r in rows:
+        if r["species"] in ("HNO", "NH", "N", "NH2") and r["t_a_s"] == 1e-2:
+            print(f"φ {r['phi']:.1f} {r['species']:4s} [{r['j']}] {r['equation']:30s} {r['dn_kmol_per_kg']:+.3e}"
+                  f"  ({100*r['frac_of_gross_consumption']:+.1f}% of gross out)", flush=True)
+
 if __name__ == "__main__":
-    {"eta": run_eta, "third": run_third, "reburn": run_reburn}[sys.argv[1]]()
+    {"eta": run_eta, "third": run_third, "reburn": run_reburn, "text": run_text, "hno": run_hno}[sys.argv[1]]()
