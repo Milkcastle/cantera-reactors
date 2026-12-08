@@ -64,9 +64,19 @@ def cstr_point(job):
     s = C.solve_cstr(T_IN, P, phi, tau, init_TPY=None, eps=settings.ADOPTED_EPS,
                      H=settings.ADOPTED_H, multipliers=mult or None)
     gin = make_gas(T_IN, P, phi)
+    status_hot_ic = s.status
+    value_source = "평형 IC 정상상태"
+    if s.status == C.STATUS_EXT:
+        # 붕괴 조기 종료 상태는 정상상태가 아니다 (파일럿 발견 1). 같은 (φ, τ) 를
+        # 유입 IC 로 다시 풀어 냉분기 정상상태를 곡선 값으로 쓴다. 라벨은 유지.
+        s = C.solve_cstr(T_IN, P, phi, tau, init_TPY=(T_IN, P, np.array(gin.Y)),
+                         eps=settings.ADOPTED_EPS, H=settings.ADOPTED_H,
+                         multipliers=mult or None)
+        value_source = f"유입 IC 재계산 ({s.status})"
     e = nox.efficiency(gas, s.Y, np.array(gin.Y))
     names = s.species_names
-    out = {"phi": phi, "tau_s": tau, "mode": mode, "status": s.status,
+    out = {"phi": phi, "tau_s": tau, "mode": mode, "status": status_hot_ic,
+           "value_source": value_source,
            "T_ss_K": s.T_ss, "R_final": s.R_final, "R_nox": s.R_nox,
            "nox_converged": s.nox_converged,
            "X_NO": float(s.X[names.index("NO")]), "X_NO2": float(s.X[names.index("NO2")]),
