@@ -1,0 +1,19 @@
+lit: lit T 1567.42 K ; eq: T 1665.95 K
+  Y_CH4: lit 2.266e-04  eq 7.144e-27
+  Y_CO: lit 7.721e-03  eq 9.680e-06
+  Y_H2: lit 1.057e-04  eq 4.250e-07
+  Y_OH: lit 1.530e-03  eq 1.478e-04
+  Y_H: lit 2.629e-05  eq 9.289e-09
+  Y_O: lit 8.059e-04  eq 4.925e-06
+  Y_CH2O: lit 4.302e-05  eq 2.640e-17
+a=0 extinguished  a=1 lit
+  a 0.5000 lit
+  a 0.2500 lit
+  a 0.1250 lit
+  a 0.0625 lit
+  a 0.0312 lit
+  a 0.0156 lit
+  a 0.0078 extinguished
+  a 0.0117 lit
+  a 0.0098 extinguished
+alpha* = 0.0107  [0.0098, 0.0117]
