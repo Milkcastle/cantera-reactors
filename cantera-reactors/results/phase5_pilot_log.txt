@@ -1,0 +1,18 @@
+=== τ_ext / τ_basin ===
+φ 0.5 τ_ext 1.6220e-03 Δrel 1.68e-06  τ_basin 5.6572e-03  ratio 3.488 
+φ 0.6 τ_ext 3.8565e-04 Δrel 7.87e-08  τ_basin 1.1668e-03  ratio 3.026 
+φ 0.7 τ_ext 1.7722e-04 Δrel 2.26e-05  τ_basin 4.4786e-04  ratio 2.527 
+φ 1.4 τ_ext 5.6988e-04  τ_basin 5.7088e-04  ratio 1.002 평형 IC 가 τ_lit(브래킷 상단) 에서도 lit → τ_basin ≤ τ_lit
+=== 재검증 ===
+φ 0.5 τ 1e-03  eq extinguished  inlet cold_steady   cont no_lit_branch IC의존 True  dT +nan  dNO +nan
+φ 0.5 τ 1e-02  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +2.569e-09  dNO +3.13e-11
+φ 0.5 τ 1e-01  eq lit           inlet cold_steady   cont lit           IC의존 False  dT -6.337e-08  dNO -1.39e-10
+φ 0.6 τ 1e-03  eq extinguished  inlet cold_steady   cont lit           IC의존 True  dT +nan  dNO +nan
+φ 0.6 τ 1e-02  eq lit           inlet cold_steady   cont lit           IC의존 False  dT -1.523e-11  dNO -3.01e-13
+φ 0.6 τ 1e-01  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +1.818e-07  dNO +1.46e-09
+φ 0.7 τ 1e-03  eq lit           inlet cold_steady   cont lit           IC의존 False  dT -9.095e-13  dNO +1.84e-11
+φ 0.7 τ 1e-02  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +3.514e-08  dNO -9.38e-11
+φ 0.7 τ 1e-01  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +8.071e-08  dNO +3.93e-10
+φ 1.4 τ 1e-03  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +3.865e-12  dNO +8.21e-14
+φ 1.4 τ 1e-02  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +6.486e-09  dNO -1.61e-11
+φ 1.4 τ 1e-01  eq lit           inlet cold_steady   cont lit           IC의존 False  dT -2.614e-08  dNO -1.25e-10
