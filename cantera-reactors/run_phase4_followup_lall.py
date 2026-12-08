@@ -15,7 +15,8 @@ def f(job):
     d=(s.Y[idx]-Ye[idx])*lhv/Lin
     top=sorted(zip(sp,d),key=lambda x:-abs(x[1]))[:6]
     return phi,tau,1-d.sum(),top
-if __name__=='__main__':
-    with Pool(9) as p:
-        for phi,tau,e,top in p.map(f,[(a,b) for a in (1.2,1.3,1.4) for b in (1e-3,1e-2,1e-1)]):
+PHIS=[float(x) for x in sys.argv[1:]] or [1.2,1.3,1.4]
+if __name__=="__main__":
+    with Pool(12) as p:
+        for phi,tau,e,top in p.map(f,[(a,b) for a in PHIS for b in (1e-3,1e-2,1e-1)]):
             print(f"phi {phi} tau {tau:.0e} eta*_all {100*e:.3f}%  ", ' '.join(f"{k}:{100*v:+.3f}" for k,v in top))

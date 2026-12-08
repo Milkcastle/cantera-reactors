@@ -238,7 +238,9 @@ def reburn_point(phi):
     gas = ct.Solution("gri30.yaml"); n = gas.species_names; iNO = n.index("NO")
     nuNO = gas.product_stoich_coeffs[iNO] - gas.reactant_stoich_coeffs[iNO]
     eqs = gas.reaction_equations()
-    zz = np.linspace(zr.z[0], zr.z[-1], 4000)
+    # 균일 4000 점 + 적분기 내부 스텝과 그 중점 (초기 급변 해상, FU-3 v2)
+    zmid = 0.5 * (zr.z[1:] + zr.z[:-1])
+    zz = np.unique(np.concatenate([np.linspace(zr.z[0], zr.z[-1], 4000), zr.z, zmid]))
     ys = zr.sol.sol(zz); t = ys[-1]
     # dY_NO/dt = W_NO ω_NO / ρ  → 반응별 기여 ΔY_NO,j = ∫ W_NO ν q_j / ρ dt
     contrib = np.zeros((len(zz), gas.n_reactions)); YNO = np.zeros(len(zz))
@@ -257,7 +259,7 @@ def reburn_point(phi):
                          "net_dY_NO": float(dY), "sum_all_j": float(I.sum())})
     # 시간 이력 (N 종)
     hist = []
-    for i in range(0, len(zz), 40):
+    for i in range(0, len(zz), max(1, len(zz) // 100)):
         gas.TPY = ys[0, i], P, ys[1:-1, i]
         hist.append({"phi": phi, "t_s": float(t[i]), "T_K": float(ys[0, i]),
                      **{f"X_{k}": float(gas.X[n.index(k)]) for k in
