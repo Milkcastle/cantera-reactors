@@ -132,6 +132,7 @@ def integrate_pfr_z(
     mech: str = "gri30.yaml",
     dense: bool = True,
     max_step: float = np.inf,
+    multipliers: dict[int, float] | None = None,
 ) -> PFRResult:
     """축 좌표 z를 독립변수로 하는 정압 PFR을 scipy Radau로 적분한다.
 
@@ -141,6 +142,9 @@ def integrate_pfr_z(
     """
     gas = ct.Solution(mech)
     gas.TPY = T_in, P, Y_in
+    if multipliers:                       # Phase 4: 경로 차단 (src/nox.py)
+        for j, lam in multipliers.items():
+            gas.set_multiplier(float(lam), int(j))
     ns = gas.n_species
     rhs = _ZRHS(gas, P, G)
 
