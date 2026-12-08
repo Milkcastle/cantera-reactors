@@ -1,0 +1,13 @@
+﻿# timestamp=2026-11-30T01:44:45; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=4fc2d18-dirty; T_in=1600.0 K; P=101325.0 Pa; phi=1.0; tau_total=0.005 s; G=1.0 kg/m2/s; rtol=1e-10; atol_T=1e-06; atol_Y=1e-18; atol_t=1e-15; L=4.1397440425e-02 m; purpose=Phase 3 전체 소요시간 추정 (파일럿 기반); per_stage_basis=N10:0.350s;N100:0.278s;N1000:0.781s
+item,n_solves,per_solve_s,est_s
+N-CSTR N=100 (IC=유입),100,0.278,28
+N-CSTR N=200 (IC=유입),200,0.430,86
+N-CSTR N=400 (IC=유입),400,0.581,232
+N-CSTR N=800 (IC=유입),800,0.732,586
+N-CSTR N=1600 (IC=유입),1600,0.781,1250
+"N-CSTR N=1 (단일 CSTR, P3-D2)",1,0.350,0
+P3-D3 평형 IC 대조 N=100,100,0.418,42
+"z 도메인 재실행 (rtol 1e-10/1e-12, atol 수렴 연구 ~6회)",8,9.521,76
+배치 재실행 (rtol 1e-10/1e-12),2,0.308,1
+합계 (직렬),,,2301
+합계 (N별 체인 병렬 — 최장 체인 N=1600 이 지배),,,1250

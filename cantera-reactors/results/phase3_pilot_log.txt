@@ -1,0 +1,91 @@
+
+==============================================================================
+Phase 3 파일럿 (v17 §6) — 기준 상태
+==============================================================================
+  Cantera 3.2.0, mech sha256 06650b1e0ee0012f, git 4fc2d18-dirty
+  Y_CH4,0 = 5.518666598e-02,  HP 평형: T_eq = 2769.3872 K, Y_CH4,eq = 1.918e-15
+
+==============================================================================
+파일럿 1 — z 도메인 PFR (scipy Radau, atol 배열)
+==============================================================================
+  유입: T=1600.0 K, P=101325.0 Pa, phi=1.0, G=1.0 kg/(m^2 s), ρ_in=2.104738e-01 kg/m^3, u_in=4.751184e+00 m/s
+  atol 배열: T 1e-06 K | Y 1e-18 x53 | t 1e-15 s;  rtol 1e-10
+  [L 결정] 이벤트 t(z)=τ_total 위치 L = 4.1397440425e-02 m (벽시계 2.45 s, status=1: A termination event occurred.)
+  [고정 L 실행] status=0 (The solver successfully reached the end of the integration interval.)
+    벽시계 4.76 s | 내부 스텝 4930 | nfev 36978 | njev 731 | nlu 1572
+    t(L) = 5.000000000000e-03 s  -> t(L)/τ_total − 1 = -2.909e-14
+    T(L) = 2769.664703 K,  max T = 2777.716775 K @ z=7.575426e-03 m
+    ρu 항등 검사  max|ρu/G − 1| = 1.110e-16  (정의상 항등 — 규율 ⑤)
+    비자명: u=1/(dt/dz)[PCHIP] vs G/ρ  내부점 max 상대차 = 7.910e-06 @ z=2.6416e-03 m; 중앙값 2.130e-08
+    ΣY 표류 max|ΣY−1| = 2.665e-15  (P3-G7 문턱 1e-8)
+    원소 혼합 형태 여유비 max = 3.476e-05 (<1 이면 통과), max|ΔZ| = 2.554e-15; 제외 원소 ['Ar']
+    min Y = -1.243e-37 (C3H7 @ z=2.3566e-03 m)
+
+==============================================================================
+파일럿 2 — 정압 배치 기준해 (IdealGasConstPressureReactor)
+==============================================================================
+  벽시계 0.15 s | 내부 스텝 3039 | t_last=5.015060e-03 s
+  T(t_last) = 2769.660836 K, max T = 2777.716654 K
+  max dT/dt (내부 스텝 격자) = 9.3752e+07 K/s @ t = 4.673077e-04 s (정압 τ_ign 의 격자값 — P3-G4 정밀 추출은 승인 후)
+  max|ΔP|/P = 2.87e-16, max|ΣY−1| = 4.00e-15, 원소 여유비 8.56e-05
+
+==============================================================================
+파일럿 3 — N단 CSTR 직렬 N ∈ [10, 100, 1000] (각 단 IC = 유입 상태)
+==============================================================================
+  (3개 체인 병렬, 총 벽시계 1006.9 s)
+  N=   10: 체인 벽시계     4.4 s | 단당 평균 0.350 s (최소 0.266, 최대 0.529) | 미수렴 0 | 끊김 -1
+          라벨 {'lit': 1, 'cold_steady': 9} | max R(H) 4.86e-10
+          점화 단: ΔT 최대 단 = 0 (0-기반, t_out=5.0000e-04 s), T≥T_in+400 K 첫 단 = 0 (t_out=5.0000e-04 s)
+          출구 T = 2769.752009 K  [미리보기, 판정 아님]
+  N=  100: 체인 벽시계    35.9 s | 단당 평균 0.278 s (최소 0.217, 최대 0.774) | 미수렴 0 | 끊김 -1
+          라벨 {'lit': 1, 'cold_steady': 99} | max R(H) 6.47e-11
+          점화 단: ΔT 최대 단 = 5 (0-기반, t_out=3.0000e-04 s), T≥T_in+400 K 첫 단 = 5 (t_out=3.0000e-04 s)
+          출구 T = 2769.624197 K  [미리보기, 판정 아님]
+  N= 1000: 체인 벽시계  1005.1 s | 단당 평균 0.781 s (최소 0.208, 최대 2.402) | 미수렴 0 | 끊김 -1
+          라벨 {'lit': 1, 'cold_steady': 999} | max R(H) 6.51e-12
+          점화 단: ΔT 최대 단 = 88 (0-기반, t_out=4.4500e-04 s), T≥T_in+400 K 첫 단 = 88 (t_out=4.4500e-04 s)
+          출구 T = 2769.656081 K  [미리보기, 판정 아님]
+
+==============================================================================
+소요시간 추정 (v17 §6)
+==============================================================================
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+Font 'default' does not have a glyph for '\u2212' [U+2212], substituting with a dummy symbol.
+  N-CSTR N=100 (IC=유입)                                            28 s
+  N-CSTR N=200 (IC=유입)                                            86 s
+  N-CSTR N=400 (IC=유입)                                           232 s
+  N-CSTR N=800 (IC=유입)                                           586 s
+  N-CSTR N=1600 (IC=유입)                                         1250 s
+  N-CSTR N=1 (단일 CSTR, P3-D2)                                      0 s
+  P3-D3 평형 IC 대조 N=100                                            42 s
+  z 도메인 재실행 (rtol 1e-10/1e-12, atol 수렴 연구 ~6회)                    76 s
+  배치 재실행 (rtol 1e-10/1e-12)                                        1 s
+  합계 (직렬)                                                       2301 s
+  합계 (N별 체인 병렬 — 최장 체인 N=1600 이 지배)                             1250 s
+  N=1600 체인 단독 예상: 1250 s = 20.8 분
+  전체 직렬 예상: 2301 s = 38.3 분 (30분 초과 → 병렬화 제안)
+  그림: D:\CANTERA\cantera-reactors\results\figures\phase3_pilot.png
+
+  요약 JSON: results/tables/phase3_pilot_summary.json

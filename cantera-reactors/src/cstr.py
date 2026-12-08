@@ -131,6 +131,27 @@ GROWTH_CHECK_IS_GATE = False
 
 EXT_DT = 100.0          # T < T_in + 100 K 이면 붕괴로 본다
 
+# 소염(붕괴) 규칙의 적용 조건 — Phase 3 후속 ③ (v17 최종 보고 §5).
+#
+# "extinguished" 는 **연소 분기에서 비반응 분기로 떨어졌다**는 뜻이다.
+# 비반응 분기는 T ≈ T_in, 연소 분기는 최대 T_in + ΔT_pot 에 있다. 여기서
+#     ΔT_pot = T_ad,HP(유입) − T_in      (유입 자신의 HP 평형까지의 온도 여유)
+# T_in + EXT_DT 문턱이 두 분기를 가르려면 그 간격 ΔT_pot 이 EXT_DT 보다
+# 충분히 커야 한다. EXT_POT_FACTOR = 2 는 "문턱이 간격의 아래쪽 절반에 있을
+# 것"을 요구한다.
+#
+# 실측된 오작동 (Phase 3 D3, N=100 평형 IC 체인 1단): 유입이 이미 2619.716 K
+# 로 대부분 탄 혼합물 (ΔT_pot ≈ 150 K). 평형 IC (≈2770 K) 에서 내려가다
+# 2719.579 K < T_in + 100 = 2719.716 K 에서 '붕괴'로 조기 종료됐다. 같은 유입을
+# 유입 IC 로 풀면 2677.440 K 에 정상 수렴한다 — 비반응 분기로의 붕괴가 아니라
+# 그냥 이완이었다.
+#
+# ΔT_pot ≤ 2·EXT_DT 이면 온도로 분기를 가를 수 없으므로 붕괴 조기 종료를 끄고
+# 잔차 R 기준만으로 분류한다 (끈 사실은 CSTRState.ext_rule_active 에 기록).
+# Phase 2 의 모든 유입은 신선 혼합물 (ΔT_pot ≥ 약 1.1e3 K) 이므로 이 조건에
+# 걸리지 않는다 — run_phase3_followup.py ext 가 전수 확인한다.
+EXT_POT_FACTOR = 2.0
+
 # 원소 보존 검사 — **표준 규칙 §5-5 혼합 형태** (개정 v9 §1)
 #
 #     |Δ Z_e| < ELEM_ATOL + ELEM_RTOL · Z_e,0
@@ -210,6 +231,8 @@ class CSTRState:
     elem_atol_used: float = float("nan")
     elem_excluded: str = ""                  # 혼합물에 없어 제외한 원소 (기록)
     ever_hot: bool = False                   # T 가 한 번이라도 T_in+100 을 넘었나
+    dT_pot: float = float("nan")             # T_ad,HP(유입) − T_in [K]
+    ext_rule_active: bool = True             # 붕괴 조기 종료 규칙 적용 여부
     sumY_dev_max: float = float("nan")
     X: np.ndarray | None = None
     Y: np.ndarray | None = None
@@ -254,15 +277,27 @@ def build_cstr(T_in: float, P: float, phi: float, tau: float,
                init_TPY: tuple[float, float, np.ndarray] | None = None,
                volume: float = 1e-3,
                fuel: str = DEFAULT_FUEL, oxidizer: str = DEFAULT_OXIDIZER,
-               mech: str = DEFAULT_MECH):
-    """CSTR 을 구성한다. init_TPY 가 없으면 입구 혼합물의 HP 평형에서 시작."""
-    inlet_gas = _inlet_gas(T_in, P, phi, fuel, oxidizer, mech)
+               mech: str = DEFAULT_MECH,
+               inlet_TPY: tuple[float, float, np.ndarray] | None = None):
+    """CSTR 을 구성한다. init_TPY 가 없으면 입구 혼합물의 HP 평형에서 시작.
+
+    inlet_TPY (Phase 3, v17 §3.2): 주어지면 유입 상태를 (T, P, Y) 로 직접
+    지정한다 — N단 직렬에서 k단의 유입은 (k−1)단의 유출이다. None 이면
+    Phase 2 와 동일하게 (T_in, P, phi) 의 신선 혼합물. 이때 T_in 인자는
+    무시되지 않도록 호출자가 inlet_TPY[0] 과 같게 넘겨야 한다 (solve_cstr 가 확인).
+    """
+    if inlet_TPY is None:
+        inlet_gas = _inlet_gas(T_in, P, phi, fuel, oxidizer, mech)
+    else:
+        inlet_gas = ct.Solution(mech)
+        inlet_gas.TPY = inlet_TPY
     Y_in = np.array(inlet_gas.Y)
     h_in = float(inlet_gas.enthalpy_mass)
 
     gas = ct.Solution(mech)
     if init_TPY is None:
-        g0 = _inlet_gas(T_in, P, phi, fuel, oxidizer, mech)
+        g0 = ct.Solution(mech)
+        g0.TPY = inlet_gas.T, inlet_gas.P, inlet_gas.Y
         g0.equilibrate("HP")
         gas.TPY = g0.T, P, g0.Y
     else:
@@ -377,8 +412,13 @@ def solve_cstr(T_in: float, P: float, phi: float, tau: float,
                branch: str = "", volume: float = 1e-3,
                fuel: str = DEFAULT_FUEL, oxidizer: str = DEFAULT_OXIDIZER,
                mech: str = DEFAULT_MECH,
-               multipliers: dict[int, float] | None = None) -> CSTRState:
+               multipliers: dict[int, float] | None = None,
+               inlet_TPY: tuple[float, float, np.ndarray] | None = None
+               ) -> CSTRState:
     """CSTR 을 지평 H·τ 까지 적분하고 정상상태 여부를 **이진 판정**한다.
+
+    inlet_TPY (Phase 3): 유입 상태를 직접 지정. 주어지면 T_in 은 반드시
+    inlet_TPY[0] 과 같아야 한다 (EXT_DT 판정의 기준 온도이므로 — assert).
 
     분류 (v10 §5.1):
 
@@ -403,7 +443,10 @@ def solve_cstr(T_in: float, P: float, phi: float, tau: float,
     임계 감속은 버그가 아니라 물리다 (v8 §6-5).
     """
     t0 = time.perf_counter()
-    b = build_cstr(T_in, P, phi, tau, init_TPY, volume, fuel, oxidizer, mech)
+    if inlet_TPY is not None:
+        assert abs(float(inlet_TPY[0]) - T_in) < 1e-9, "T_in != inlet_TPY[0]"
+    b = build_cstr(T_in, P, phi, tau, init_TPY, volume, fuel, oxidizer, mech,
+                   inlet_TPY=inlet_TPY)
     reactor, net = b["reactor"], b["net"]
     if multipliers:
         for j, lam in multipliers.items():
@@ -424,6 +467,19 @@ def solve_cstr(T_in: float, P: float, phi: float, tau: float,
     t_end = H * tau
     res = CSTRState(status=STATUS_INDET, T_in=T_in, P=P, phi=phi, tau=tau,
                     branch=branch, H_used=H, species_names=names)
+
+    # 소염 규칙 적용 조건 (EXT_POT_FACTOR 주석 참조)
+    _gp = ct.Solution(mech)
+    _ig0 = b["inlet_gas"]
+    _gp.TPY = _ig0.T, _ig0.P, _ig0.Y
+    _gp.equilibrate("HP")
+    dT_pot = float(_gp.T - T_in)
+    ext_active = bool(dT_pot > EXT_POT_FACTOR * EXT_DT)
+    res.dT_pot = dT_pot
+    res.ext_rule_active = ext_active
+    if not ext_active:
+        res.message += (f" | 소염 규칙 비활성: ΔT_pot={dT_pot:.1f} K ≤ "
+                        f"{EXT_POT_FACTOR:g}·EXT_DT")
 
     n_steps = 0
     ever_hot = bool(ph.T >= T_in + EXT_DT)
@@ -468,7 +524,7 @@ def solve_cstr(T_in: float, P: float, phi: float, tau: float,
         hist_t.append(net.time); hist_T.append(float(ph.T)); hist_R.append(R_now)
 
         # 붕괴는 확정적 결과이므로 조기 종료한다 (뜨거웠던 적이 있을 때만)
-        if ever_hot and ph.T < T_in + EXT_DT:
+        if ext_active and ever_hot and ph.T < T_in + EXT_DT:
             collapsed = True
             break
 
@@ -565,7 +621,9 @@ def solve_cstr(T_in: float, P: float, phi: float, tau: float,
     res.wall_time_s = time.perf_counter() - t0
 
     # 평형 근접도는 **정상상태 수렴과 다른 것**이다 (v8 §1). 별도 열로 기록.
-    eqg = _inlet_gas(T_in, P, phi, fuel, oxidizer, mech)
+    eqg = ct.Solution(mech)
+    _ig = b["inlet_gas"]
+    eqg.TPY = _ig.T, _ig.P, _ig.Y
     eqg.equilibrate("HP")
     x_no_eq = float(eqg.X[i_no])
     res.X_NO_over_eq = float(ph.X[i_no] / x_no_eq) if x_no_eq > 0 else float("nan")

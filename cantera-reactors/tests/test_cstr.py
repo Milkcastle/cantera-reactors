@@ -157,3 +157,34 @@ def test_nox_convergence_and_equilibrium_proximity_are_different():
     # 정상상태 수렴 여부와 평형 근접도가 같은 값이 아님을 명시적으로 고정
     assert not (s.nox_converged and abs(s.X_NO_over_eq - 1.0) < 1e-3), \
         "정상상태 수렴을 평형 근접으로 읽으면 안 된다"
+
+
+# --------------------------------------------------------------------------
+# Phase 3 후속 ③ — 소염 규칙 적용 조건 (ΔT_pot > EXT_POT_FACTOR · EXT_DT)
+# --------------------------------------------------------------------------
+def test_extinction_rule_active_for_fresh_inlet_only():
+    """신선 유입(300 K)에서는 규칙이 켜지고, 거의 다 탄 유입에서는 꺼진다.
+
+    꺼진 경우 붕괴 조기 종료 없이 지평 끝까지 적분해 R < eps 로 수렴해야 한다
+    (Phase 3 D3 1단에서 실측된 오작동의 회귀 검사).
+    """
+    import cantera as ct
+    import numpy as np
+    from src import cstr as C
+    from src.mech import make_gas
+
+    g = make_gas(1600.0, ct.one_atm, 1.0)
+    r = ct.IdealGasConstPressureReactor(g, energy="on", clone=True)
+    net = ct.ReactorNet([r]); net.rtol = 1e-10; net.atol = 1e-18
+    net.advance(6.0e-4)                       # 점화 이후, 대부분 탄 상태
+    T_up, Y_up = float(r.phase.T), np.array(r.phase.Y)
+
+    s = C.solve_cstr(T_up, ct.one_atm, 1.0, 5.0e-5, init_TPY=None,
+                     inlet_TPY=(T_up, ct.one_atm, Y_up))
+    assert s.dT_pot < C.EXT_POT_FACTOR * C.EXT_DT
+    assert not s.ext_rule_active
+    assert s.status in (C.STATUS_LIT, C.STATUS_COLD)
+    assert s.R_final < 1e-4
+
+    s0 = C.solve_cstr(300.0, ct.one_atm, 1.0, 1e-3)
+    assert s0.ext_rule_active and s0.dT_pot > 1000.0

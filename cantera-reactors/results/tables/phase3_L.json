@@ -1,0 +1,14 @@
+{
+  "L_m": 0.0413974404254386,
+  "tau_total_s": 0.005,
+  "G_kg_m2_s": 1.0,
+  "T_in_K": 1600.0,
+  "P_Pa": 101325.0,
+  "phi": 1.0,
+  "rtol": 1e-10,
+  "atol_T": 1e-06,
+  "atol_Y": 1e-18,
+  "atol_t": 1e-15,
+  "determined": "2026-11-30T01:27:52",
+  "note": "v17 \u00a73.4: \uc0ac\uc804 1\ud68c \uc2e4\ud589\uc73c\ub85c \uacb0\uc815, \uc774\ud6c4 \uace0\uc815"
+}

@@ -1,0 +1,16 @@
+
+==============================================================================
+② N=3200 체인 (IC = 유입, 본계산과 같은 설정)
+==============================================================================
+    N=3200 stage 1/3200: cold_steady T=1599.995 K R=2.75e-13 wall=0.38s
+    N=3200 stage 321/3200: cold_steady T=2557.950 K R=1.02e-12 wall=0.53s
+    N=3200 stage 641/3200: cold_steady T=2777.399 K R=5.08e-13 wall=0.54s
+    N=3200 stage 961/3200: cold_steady T=2775.807 K R=4.13e-14 wall=0.54s
+    N=3200 stage 1281/3200: cold_steady T=2773.608 K R=3.43e-15 wall=0.49s
+    N=3200 stage 1601/3200: cold_steady T=2772.111 K R=5.09e-13 wall=0.51s
+    N=3200 stage 1921/3200: cold_steady T=2771.125 K R=6.41e-13 wall=0.51s
+    N=3200 stage 2241/3200: cold_steady T=2770.489 K R=2.73e-15 wall=0.56s
+    N=3200 stage 2561/3200: cold_steady T=2770.082 K R=5.01e-13 wall=0.56s
+    N=3200 stage 2881/3200: cold_steady T=2769.825 K R=5.06e-13 wall=0.52s
+    N=3200 stage 3200/3200: cold_steady T=2769.662 K R=1.51e-15 wall=0.52s
+  벽시계 2208.7 s, 미수렴 0, 끊김 -1, T_exit 2769.662327257 K

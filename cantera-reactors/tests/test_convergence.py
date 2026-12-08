@@ -44,18 +44,45 @@ PHASE3 = "Phase 3에서 구현 (v3 §7.2, §8). 현재는 인터페이스 스텁
 
 
 # --------------------------------------------------------------------------
-# 스텁이 정말 스텁인지 — 이 테스트는 지금 실행된다
+# Phase 3 구현 후 (v17): 스텁 검사를 RHS 단위 검사로 교체
 # --------------------------------------------------------------------------
-def test_pfr_stubs_raise_not_implemented():
-    """Phase 3 구현 전에 실수로 호출되면 조용히 틀린 값을 주지 않고 즉시 터진다."""
+def test_z_rhs_matches_cvodes_time_derivative():
+    """u·dy/dz (z 도메인 손유도 RHS) == Cantera 정압 반응기의 dy/dt.
+
+    단위 검사일 뿐 A9 가 아니다 — A9 는 **적분된 궤적**을 비교한다.
+    1600 K 유입 상태와, 그 상태를 0.5 ms 진행시킨 반응 중 상태 두 곳에서 본다.
+    """
     import cantera as ct
-    gas = ct.Solution("gri30.yaml")
-    with pytest.raises(NotImplementedError):
-        pfr.integrate_pfr_z(gas, mdot=1e-3, area=1e-4, z_end=0.1)
-    with pytest.raises(NotImplementedError):
-        pfr.axial_map_from_batch(None, None, 1e-3, 1e-4)
-    with pytest.raises(NotImplementedError):
-        pfr.n_cstr_series(gas, mdot=1e-3, area=1e-4, z_end=0.1, n=100)
+    import numpy as np
+    from src.mech import make_gas
+    g = make_gas(1600.0, ct.one_atm, 1.0)
+    for t_adv in (1e-7, 5e-4):
+        r = ct.IdealGasConstPressureReactor(g, energy="on", clone=True)
+        net = ct.ReactorNet([r]); net.rtol = 1e-10; net.atol = 1e-18
+        net.advance(t_adv)     # get_derivative 는 적분 시작 후에만 유효 (t=0 은 nan)
+        ph = r.phase
+        T, Y = ph.T, np.array(ph.Y)
+        d_all = np.array(net.get_derivative(1))
+        names = [net.component_name(i) for i in range(net.n_vars)]
+        iT = [i for i, n in enumerate(names) if n.endswith("temperature")][0]
+        iY = [names.index(f"{net.reactors[0].name}: {sp}") if f"{net.reactors[0].name}: {sp}" in names
+              else [i for i, n in enumerate(names) if n.endswith(": " + sp)][0]
+              for sp in ph.species_names]
+        d = np.concatenate(([np.nan, d_all[iT]], d_all[iY]))
+        rhs = pfr._ZRHS(ct.Solution("gri30.yaml"), ph.P, 1.0)
+        y = np.concatenate(([T], Y, [0.0]))
+        f = rhs(0.0, y)
+        u = 1.0 / f[-1]
+        assert abs(u * f[0] - d[1]) <= 1e-8 * abs(d[1]) + 1e-6
+        # get_derivative(1) 은 CVODES 의 보간 다항식 도함수(dky)라 정확한 RHS 가
+        # 아니다 — 적분기 정확도 수준으로만 일치한다 (실측: 작은 성분에서 상대
+        # 1.2e-4, 절대 1.6e-10). 그래서 **척도 기준**으로 판정한다. 부호·인자
+        # 오류는 O(1) 이므로 이 문턱에서도 구별력이 있다.
+        scale = np.max(np.abs(d[2:]))
+        err = np.max(np.abs(u * f[1:-1] - d[2:])) / scale
+        print(f"  t={t_adv:.0e}: dT rel {abs(u*f[0]-d[1])/abs(d[1]):.2e}, "
+              f"dY max/scale {err:.2e} (scale {scale:.3e} 1/s)")
+        assert err < 1e-6
 
 
 # --------------------------------------------------------------------------

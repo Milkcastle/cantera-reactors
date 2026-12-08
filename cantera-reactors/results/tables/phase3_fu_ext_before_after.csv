@@ -1,0 +1,8 @@
+﻿# timestamp=2026-12-01T11:39:42; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=4fc2d18-dirty; T_in=1600.0 K; P=101325.0 Pa; phi=1.0; tau_total=0.005 s; G=1.0 kg/m2/s; rtol=1e-10; atol_T=1e-06; atol_Y=1e-18; atol_t=1e-15; L=4.1397440425e-02 m; purpose=후속③ 소염 규칙 수정 전/후 분류 비교
+T_in_K,tau_s,IC,status_before,status_after,T_before_K,T_after_K,n_steps_before,n_steps_after,identical
+300.0,1.0e+00,hot,lit,lit,2223.777305646,2223.777305646,2055,2055,True
+300.0,1.0e-03,hot,lit,lit,1993.553220641,1993.553220641,1826,1826,True
+300.0,1.0e-05,hot,extinguished,extinguished,399.567801128,399.567801128,1997,1997,True
+1000.0,1.0e-06,cold,cold_steady,cold_steady,1000.000101664,1000.000101664,122,122,True
+1000.0,1.0e+01,hot,lit,lit,2541.131863981,2541.131863981,12723,12723,True
+2619.716,5.0e-05,equilibrium (Phase3 D3 stage1),extinguished,cold_steady,2719.578917675,2677.439626645,556,1026,False

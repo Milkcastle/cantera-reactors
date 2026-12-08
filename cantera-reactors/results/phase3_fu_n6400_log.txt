@@ -1,0 +1,16 @@
+
+==============================================================================
+② N=6400 체인 (IC = 유입, 본계산과 같은 설정)
+==============================================================================
+    N=6400 stage 1/6400: cold_steady T=1599.997 K R=2.76e-13 wall=0.73s
+    N=6400 stage 641/6400: cold_steady T=2542.285 K R=2.40e-13 wall=0.55s
+    N=6400 stage 1281/6400: cold_steady T=2777.361 K R=2.54e-13 wall=0.60s
+    N=6400 stage 1921/6400: cold_steady T=2775.842 K R=2.66e-13 wall=0.55s
+    N=6400 stage 2561/6400: cold_steady T=2773.632 K R=2.55e-13 wall=0.53s
+    N=6400 stage 3201/6400: cold_steady T=2772.126 K R=4.38e-16 wall=0.52s
+    N=6400 stage 3841/6400: cold_steady T=2771.135 K R=5.06e-13 wall=0.38s
+    N=6400 stage 4481/6400: cold_steady T=2770.495 K R=2.53e-13 wall=0.49s
+    N=6400 stage 5121/6400: cold_steady T=2770.086 K R=2.52e-13 wall=0.45s
+    N=6400 stage 5761/6400: cold_steady T=2769.827 K R=2.55e-13 wall=0.44s
+    N=6400 stage 6400/6400: cold_steady T=2769.664 K R=2.50e-15 wall=0.34s
+  벽시계 4348.9 s, 미수렴 0, 끊김 -1, T_exit 2769.663529371 K

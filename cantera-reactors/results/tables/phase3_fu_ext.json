@@ -1,0 +1,134 @@
+{
+  "inlets": [
+    {
+      "T_in_K": 300.0,
+      "phi": 0.5,
+      "T_ad_K": "1480.184",
+      "dT_pot_K": "1180.184",
+      "rule_active": true
+    },
+    {
+      "T_in_K": 300.0,
+      "phi": 0.7,
+      "T_ad_K": "1838.620",
+      "dT_pot_K": "1538.620",
+      "rule_active": true
+    },
+    {
+      "T_in_K": 300.0,
+      "phi": 1.0,
+      "T_ad_K": "2225.525",
+      "dT_pot_K": "1925.525",
+      "rule_active": true
+    },
+    {
+      "T_in_K": 300.0,
+      "phi": 1.3,
+      "T_ad_K": "2057.300",
+      "dT_pot_K": "1757.300",
+      "rule_active": true
+    },
+    {
+      "T_in_K": 1000.0,
+      "phi": 1.0,
+      "T_ad_K": "2541.146",
+      "dT_pot_K": "1541.146",
+      "rule_active": true
+    },
+    {
+      "T_in_K": 1600.0,
+      "phi": 1.0,
+      "T_ad_K": "2769.387",
+      "dT_pot_K": "1169.387",
+      "rule_active": true
+    }
+  ],
+  "before_after": [
+    {
+      "T_in_K": 300.0,
+      "tau_s": "1.0e+00",
+      "IC": "hot",
+      "status_before": "lit",
+      "status_after": "lit",
+      "T_before_K": "2223.777305646",
+      "T_after_K": "2223.777305646",
+      "n_steps_before": 2055,
+      "n_steps_after": 2055,
+      "identical": true
+    },
+    {
+      "T_in_K": 300.0,
+      "tau_s": "1.0e-03",
+      "IC": "hot",
+      "status_before": "lit",
+      "status_after": "lit",
+      "T_before_K": "1993.553220641",
+      "T_after_K": "1993.553220641",
+      "n_steps_before": 1826,
+      "n_steps_after": 1826,
+      "identical": true
+    },
+    {
+      "T_in_K": 300.0,
+      "tau_s": "1.0e-05",
+      "IC": "hot",
+      "status_before": "extinguished",
+      "status_after": "extinguished",
+      "T_before_K": "399.567801128",
+      "T_after_K": "399.567801128",
+      "n_steps_before": 1997,
+      "n_steps_after": 1997,
+      "identical": true
+    },
+    {
+      "T_in_K": 1000.0,
+      "tau_s": "1.0e-06",
+      "IC": "cold",
+      "status_before": "cold_steady",
+      "status_after": "cold_steady",
+      "T_before_K": "1000.000101664",
+      "T_after_K": "1000.000101664",
+      "n_steps_before": 122,
+      "n_steps_after": 122,
+      "identical": true
+    },
+    {
+      "T_in_K": 1000.0,
+      "tau_s": "1.0e+01",
+      "IC": "hot",
+      "status_before": "lit",
+      "status_after": "lit",
+      "T_before_K": "2541.131863981",
+      "T_after_K": "2541.131863981",
+      "n_steps_before": 12723,
+      "n_steps_after": 12723,
+      "identical": true
+    },
+    {
+      "T_in_K": "2619.716",
+      "tau_s": "5.0e-05",
+      "IC": "equilibrium (Phase3 D3 stage1)",
+      "status_before": "extinguished",
+      "status_after": "cold_steady",
+      "T_before_K": "2719.578917675",
+      "T_after_K": "2677.439626645",
+      "n_steps_before": 556,
+      "n_steps_after": 1026,
+      "identical": false
+    }
+  ],
+  "D3": {
+    "broken_at": -1,
+    "labels": {
+      "lit": 1,
+      "cold_steady": 99
+    },
+    "T_exit_eq": 2769.575564805385,
+    "T_exit_inlet": 2769.624196910248,
+    "max_dT": 1128.9091519682186,
+    "max_dT_stage": 4,
+    "n_stage_dT_gt_1K": 25,
+    "R_max": 4.873546866681138e-11,
+    "wall_s": 78.87126590008847
+  }
+}
