@@ -1,0 +1,12 @@
+lo 0.001 extinguished  hi 0.004 lit
+  tau 2.00000e-03 lit
+  tau 1.41421e-03 lit
+  tau 1.18921e-03 lit
+  tau 1.09051e-03 extinguished
+  tau 1.13879e-03 extinguished
+  tau 1.16372e-03 extinguished
+  tau 1.17640e-03 lit
+  tau 1.17004e-03 lit
+  tau 1.16688e-03 lit
+  tau 1.16530e-03 extinguished
+tau_basin(0.6) = 1.1661e-03 s  [1.1653e-03, 1.1669e-03]  tau_basin/tau_ext = 3.024
