@@ -1,0 +1,6 @@
+eqIC 1ms extinguished 399.97 
+cont 0.005 lit 1630.57
+cont 0.002 lit 1602.43
+cont 0.001 lit 1567.42
+T_ad 1665.95
+lit 1ms: NO* ppm 1.73  eta* 93.979%  X_CO 7.693e-03

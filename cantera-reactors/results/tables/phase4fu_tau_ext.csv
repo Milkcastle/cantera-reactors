@@ -1,0 +1,6 @@
+﻿# timestamp=2026-12-08T22:31:44; cantera=3.2.0; numpy=2.5.2; mech=gri30.yaml; mech_sha256=06650b1e0ee0012f; git=43de610-dirty; T_in=300.0 K; P=101325.0 Pa; rtol=1e-10; atol=1e-18; eps=0.0001; H=100.0; brief=v18.1 후속 (diagnostic); purpose=FU-4 τ_ext(φ), T_in 300 K, find_tau_ext tol_rel 0.005
+phi,tau_ext_s,tau_lit_s,tau_non_s,rel_width,n_bisect,n_indeterminate,wall_s
+5.000000e-01,1.622003e-03,1.624833e-03,1.619178e-03,3.480547e-03,6,0,2.686885e+01
+6.000000e-01,3.856500e-04,3.863229e-04,3.849783e-04,3.480547e-03,6,0,2.986072e+01
+7.000000e-01,1.772240e-04,1.775332e-04,1.769153e-04,3.480547e-03,6,0,3.122148e+01
+1.000000e+00,7.892666e-05,7.906438e-05,7.878919e-05,3.480547e-03,6,0,3.323068e+01
