@@ -1,0 +1,42 @@
+=== τ_ext / τ_basin ===
+φ 0.5 τ_ext 1.6220e-03 Δrel 1.68e-06  τ_basin 5.6572e-03  ratio 3.488 
+φ 0.6 τ_ext 3.8565e-04 Δrel 7.87e-08  τ_basin 1.1668e-03  ratio 3.026 
+φ 0.7 τ_ext 1.7722e-04 Δrel 2.26e-05  τ_basin 4.4786e-04  ratio 2.527 
+φ 0.8 τ_ext 1.1185e-04  τ_basin 2.5502e-04  ratio 2.280 
+φ 0.9 τ_ext 8.6718e-05  τ_basin 2.0123e-04  ratio 2.320 
+φ 1.0 τ_ext 7.8927e-05 Δrel 4.26e-06  τ_basin 2.0942e-04  ratio 2.653 
+φ 1.1 τ_ext 8.5219e-05  τ_basin 2.3837e-04  ratio 2.797 
+φ 1.2 τ_ext 1.1745e-04  τ_basin 2.8230e-04  ratio 2.404 
+φ 1.3 τ_ext 2.3753e-04  τ_basin 3.6721e-04  ratio 1.546 
+φ 1.4 τ_ext 5.6988e-04  τ_basin 5.7088e-04  ratio 1.002 평형 IC 가 τ_lit(브래킷 상단) 에서도 lit → τ_basin ≤ τ_lit
+=== 재검증 ===
+φ 0.5 τ 1e-03  eq extinguished  inlet cold_steady   cont no_lit_branch IC의존 False  dT +nan  dNO +nan
+φ 0.5 τ 1e-02  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +2.569e-09  dNO +3.13e-11
+φ 0.5 τ 1e-01  eq lit           inlet cold_steady   cont lit           IC의존 False  dT -6.337e-08  dNO -1.39e-10
+φ 0.6 τ 1e-03  eq extinguished  inlet cold_steady   cont lit           IC의존 True  dT +nan  dNO +nan
+φ 0.6 τ 1e-02  eq lit           inlet cold_steady   cont lit           IC의존 False  dT -1.523e-11  dNO -3.01e-13
+φ 0.6 τ 1e-01  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +1.818e-07  dNO +1.46e-09
+φ 0.7 τ 1e-03  eq lit           inlet cold_steady   cont lit           IC의존 False  dT -9.095e-13  dNO +1.84e-11
+φ 0.7 τ 1e-02  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +3.514e-08  dNO -9.38e-11
+φ 0.7 τ 1e-01  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +8.071e-08  dNO +3.93e-10
+φ 0.8 τ 1e-03  eq lit           inlet cold_steady   cont lit           IC의존 False  dT -2.046e-12  dNO -6.00e-12
+φ 0.8 τ 1e-02  eq lit           inlet cold_steady   cont lit           IC의존 False  dT -7.166e-08  dNO -5.33e-10
+φ 0.8 τ 1e-01  eq lit           inlet cold_steady   cont lit           IC의존 False  dT -3.417e-09  dNO -2.50e-10
+φ 0.9 τ 1e-03  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +2.956e-12  dNO +4.42e-13
+φ 0.9 τ 1e-02  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +5.437e-08  dNO +2.44e-10
+φ 0.9 τ 1e-01  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +6.695e-08  dNO +1.13e-10
+φ 1.0 τ 1e-03  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +9.095e-13  dNO +2.96e-13
+φ 1.0 τ 1e-02  eq lit           inlet cold_steady   cont lit           IC의존 False  dT -1.058e-08  dNO -7.07e-11
+φ 1.0 τ 1e-01  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +6.971e-08  dNO -1.19e-10
+φ 1.1 τ 1e-03  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +2.387e-11  dNO +2.88e-12
+φ 1.1 τ 1e-02  eq lit           inlet cold_steady   cont lit           IC의존 False  dT -9.895e-09  dNO -3.24e-11
+φ 1.1 τ 1e-01  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +3.180e-08  dNO -9.69e-11
+φ 1.2 τ 1e-03  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +2.456e-11  dNO +9.43e-13
+φ 1.2 τ 1e-02  eq lit           inlet cold_steady   cont lit           IC의존 False  dT -3.166e-08  dNO -1.10e-10
+φ 1.2 τ 1e-01  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +4.973e-08  dNO -1.51e-10
+φ 1.3 τ 1e-03  eq lit           inlet cold_steady   cont lit           IC의존 False  dT -6.139e-12  dNO -1.14e-13
+φ 1.3 τ 1e-02  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +4.267e-09  dNO +1.55e-11
+φ 1.3 τ 1e-01  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +1.718e-09  dNO +1.61e-11
+φ 1.4 τ 1e-03  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +3.865e-12  dNO +8.21e-14
+φ 1.4 τ 1e-02  eq lit           inlet cold_steady   cont lit           IC의존 False  dT +6.486e-09  dNO -1.61e-11
+φ 1.4 τ 1e-01  eq lit           inlet cold_steady   cont lit           IC의존 False  dT -2.614e-08  dNO -1.25e-10

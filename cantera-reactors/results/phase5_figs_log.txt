@@ -1,0 +1,2 @@
+G6 elem max 1.56e-01  sumY max 1.53e-14  unclassified 0  statuses ['cold_steady', 'extinguished', 'lit', 'no_lit_branch']
+fig saved

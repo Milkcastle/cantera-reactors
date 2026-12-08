@@ -223,7 +223,7 @@ def run_third():
     for g in gs:
         v = np.array([100 * full[k][f"fix_{g}_frac"] for k in full])
         ax.bar(labs, v, bottom=bottom, label=g); bottom += v
-    ax.set_ylabel("정상상태 N₂ 고정 속도 분율 [%]"); ax.legend(fontsize=7)
+    ax.set_ylabel("steady-state N2 fixation share [%]"); ax.legend(fontsize=7)
     fig.tight_layout(); fig.savefig(io.FIGURES / "phase4fu_third_pathway.png", dpi=150)
 
 
