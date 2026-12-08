@@ -1,0 +1,36 @@
+φ 0.5 τ 1e-02 Full         T 1455.35 NO/Full 1.000 dT +0.00  fix: Zeldovich 0.7% prompt 19.4% N2O 87.7% NNH 7.8% other -15.7%
+φ 0.5 τ 1e-02 Thermal      T 1455.35 NO/Full 0.020 dT +0.00
+φ 0.5 τ 1e-02 NoPrompt     T 1455.35 NO/Full 0.896 dT +0.00
+φ 0.5 τ 1e-02 NoN2O        T 1455.35 NO/Full 0.344 dT +0.00
+φ 0.5 τ 1e-02 NoNNH        T 1455.35 NO/Full 0.780 dT +0.00
+φ 0.5 τ 1e-02 NoN2O_NoNNH  T 1455.35 NO/Full 0.124 dT +0.00
+φ 0.5 τ 1e-01 Full         T 1475.79 NO/Full 1.000 dT +0.00  fix: Zeldovich 1.7% prompt 5.4% N2O 95.7% NNH 1.5% other -4.2%
+φ 0.5 τ 1e-01 Thermal      T 1475.80 NO/Full 0.037 dT +0.01
+φ 0.5 τ 1e-01 NoPrompt     T 1475.79 NO/Full 0.974 dT +0.00
+φ 0.5 τ 1e-01 NoN2O        T 1475.80 NO/Full 0.095 dT +0.01
+φ 0.5 τ 1e-01 NoNNH        T 1475.79 NO/Full 0.968 dT +0.00
+φ 0.5 τ 1e-01 NoN2O_NoNNH  T 1475.80 NO/Full 0.062 dT +0.01
+φ 0.7 τ 1e-02 Full         T 1810.21 NO/Full 1.000 dT +0.00  fix: Zeldovich 27.6% prompt 31.6% N2O 35.1% NNH 10.3% other -4.7%
+φ 0.7 τ 1e-02 Thermal      T 1810.23 NO/Full 0.294 dT +0.02
+φ 0.7 τ 1e-02 NoPrompt     T 1810.22 NO/Full 0.719 dT +0.01
+φ 0.7 τ 1e-02 NoN2O        T 1810.22 NO/Full 0.684 dT +0.01
+φ 0.7 τ 1e-02 NoNNH        T 1810.21 NO/Full 0.893 dT +0.00
+φ 0.7 τ 1e-02 NoN2O_NoNNH  T 1810.22 NO/Full 0.576 dT +0.01
+φ 0.7 τ 1e-01 Full         T 1836.10 NO/Full 1.000 dT +0.00  fix: Zeldovich 59.3% prompt 11.9% N2O 28.0% NNH 2.1% other -1.3%
+φ 0.7 τ 1e-01 Thermal      T 1836.12 NO/Full 0.613 dT +0.02
+φ 0.7 τ 1e-01 NoPrompt     T 1836.11 NO/Full 0.895 dT +0.01
+φ 0.7 τ 1e-01 NoN2O        T 1836.11 NO/Full 0.740 dT +0.02
+φ 0.7 τ 1e-01 NoNNH        T 1836.10 NO/Full 0.979 dT +0.00
+φ 0.7 τ 1e-01 NoN2O_NoNNH  T 1836.12 NO/Full 0.719 dT +0.02
+φ 1.0 τ 1e-02 Full         T 2137.78 NO/Full 1.000 dT +0.00  fix: Zeldovich 31.8% prompt 60.1% N2O 4.0% NNH 5.1% other -1.1%
+φ 1.0 τ 1e-02 Thermal      T 2138.03 NO/Full 0.411 dT +0.25
+φ 1.0 τ 1e-02 NoPrompt     T 2138.21 NO/Full 0.510 dT +0.44
+φ 1.0 τ 1e-02 NoN2O        T 2137.78 NO/Full 0.967 dT +0.00
+φ 1.0 τ 1e-02 NoNNH        T 2137.79 NO/Full 0.958 dT +0.01
+φ 1.0 τ 1e-02 NoN2O_NoNNH  T 2137.80 NO/Full 0.923 dT +0.02
+φ 1.0 τ 1e-01 Full         T 2207.91 NO/Full 1.000 dT +0.00  fix: Zeldovich 69.1% prompt 31.0% N2O 0.3% NNH 1.5% other -1.9%
+φ 1.0 τ 1e-01 Thermal      T 2207.66 NO/Full 0.898 dT -0.25
+φ 1.0 τ 1e-01 NoPrompt     T 2208.25 NO/Full 0.872 dT +0.33
+φ 1.0 τ 1e-01 NoN2O        T 2207.90 NO/Full 0.998 dT -0.01
+φ 1.0 τ 1e-01 NoNNH        T 2207.92 NO/Full 0.993 dT +0.01
+φ 1.0 τ 1e-01 NoN2O_NoNNH  T 2207.92 NO/Full 0.991 dT +0.00
