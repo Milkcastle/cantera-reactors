@@ -52,3 +52,16 @@ def test_efficiency_complete_and_none(gas):
     # φ=0.6 HP 평형 (1666 K): 해리 CO/H2 가 작아 η ≈ 0.9999.
     # 주의: φ=1.0 평형에서는 해리 때문에 η_H2 = 0.955 다 (v18 결정 4 의 전제 문제 — 파일럿 보고).
     assert e["eta_H2"] > 0.999
+
+
+def test_eta_star_limits(gas):
+    """v18.1 η*: 안 탄 냉분기 ≈ 0, 출구가 그 온도의 평형이면 = 1."""
+    for phi in (0.6, 1.0, 1.4):
+        g = ct.Solution("gri30.yaml"); g.TP = 300, ct.one_atm
+        g.set_equivalence_ratio(phi, "CH4", "O2:1, N2:3.76"); Yin = np.array(g.Y)
+        if phi <= 1.0:
+            e = nox.efficiency(gas, Yin, Yin, T_out=300.0)
+            assert abs(e["eta_star_H2"]) < 1e-6
+        g.equilibrate("HP")
+        e = nox.efficiency(gas, np.array(g.Y), Yin, T_out=g.T)
+        assert e["eta_star_H2"] == pytest.approx(1.0, abs=1e-6)

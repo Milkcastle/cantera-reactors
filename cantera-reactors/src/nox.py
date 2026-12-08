@@ -146,7 +146,8 @@ def _lhv(gas, sp):
     return _LHV_CACHE[sp]
 
 
-def efficiency(gas: ct.Solution, Y_out: np.ndarray, Y_in: np.ndarray) -> dict:
+def efficiency(gas: ct.Solution, Y_out: np.ndarray, Y_in: np.ndarray,
+               T_out: float | None = None, P: float = P_REF) -> dict:
     """η = 1 − Σ_k Y_k,out LHV_k / (Y_CH4,in LHV_CH4)  (질량유량 보존 → 질량분율로 충분).
 
     η_CO: k ∈ {CH4, CO} (원 로드맵 정의), η_H2: k ∈ {CH4, CO, H2} (v18 결정 2).
@@ -156,8 +157,21 @@ def efficiency(gas: ct.Solution, Y_out: np.ndarray, Y_in: np.ndarray) -> dict:
     u_ch4 = Y_out[n.index("CH4")] * _lhv(gas, "CH4")
     u_co = Y_out[n.index("CO")] * _lhv(gas, "CO")
     u_h2 = Y_out[n.index("H2")] * _lhv(gas, "H2")
-    return {"eta_CO": 1 - (u_ch4 + u_co) / f, "eta_H2": 1 - (u_ch4 + u_co + u_h2) / f,
-            "loss_CH4": u_ch4 / f, "loss_CO": u_co / f, "loss_H2": u_h2 / f}
+    out = {"eta_CO": 1 - (u_ch4 + u_co) / f, "eta_H2": 1 - (u_ch4 + u_co + u_h2) / f,
+           "loss_CH4": u_ch4 / f, "loss_CO": u_co / f, "loss_H2": u_h2 / f}
+    if T_out is not None:
+        # v18.1 §10.1 — 평형 초과분 η*. 출구와 같은 T, P, 원소 조성의 TP 평형.
+        g = ct.Solution("gri30.yaml")
+        g.TPY = T_out, P, Y_out
+        g.equilibrate("TP")
+        Ye = np.array(g.Y)
+        e_ch4 = Ye[n.index("CH4")] * _lhv(gas, "CH4")
+        e_co = Ye[n.index("CO")] * _lhv(gas, "CO")
+        e_h2 = Ye[n.index("H2")] * _lhv(gas, "H2")
+        out["eta_star_H2"] = 1 - ((u_ch4 + u_co + u_h2) - (e_ch4 + e_co + e_h2)) / f
+        out["eta_star_CO"] = 1 - ((u_ch4 + u_co) - (e_ch4 + e_co)) / f
+        out["loss_eq_H2"] = (e_ch4 + e_co + e_h2) / f
+    return out
 
 
 # --------------------------------------------------------------------------
